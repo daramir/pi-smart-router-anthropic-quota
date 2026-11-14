@@ -42,6 +42,8 @@ import {
   type RequirementVector,
 } from '../../src/domain/matching/hydra-matcher.js';
 import type { ModelProfile, PriceCatalog, RoutingRequest } from '../../src/domain/types/index.js';
+import { CatalogPriceResolver } from '../../src/domain/pricing/resolver/catalog-price-resolver.js';
+import type { PriceResolverPort } from '../../src/domain/pricing/resolver/port.js';
 
 const FIXED_NOW = new Date('2026-11-14T12:00:00.000Z');
 
@@ -291,7 +293,11 @@ interface GoldenRow {
 
 const OFFLINE = { available: false, hasLoadedModel: false, latencyMs: 0 } as const;
 
-async function runScenario(scenario: Scenario, catalog: PriceCatalog | null): Promise<GoldenRow[]> {
+async function runScenario(
+  scenario: Scenario,
+  catalog: PriceCatalog | null,
+  priceResolver?: PriceResolverPort,
+): Promise<GoldenRow[]> {
   const fleet = buildFleet(catalog);
   const store = new MemoryStore();
   const pinner = createOperatorAwareSessionPinner(store);
@@ -328,7 +334,7 @@ async function runScenario(scenario: Scenario, catalog: PriceCatalog | null): Pr
       ...(turn.force ? { force_model_id: turn.force } : {}),
       ...(turn.compaction ? { compaction_flag: true } : {}),
     };
-    const d = await router.dispatch.dispatch(request);
+    const d = await router.dispatch.dispatch(request, priceResolver ? { priceResolver } : undefined);
     rows.push({
       turn: request.request_id,
       turn_type: request.turn_type,
@@ -375,6 +381,19 @@ describe('golden routing parity with upstream', () => {
     it(`matches the baseline snapshot (${catalogName})`, async () => {
       const golden: Record<string, GoldenRow[]> = {};
       for (const scenario of SCENARIOS) golden[scenario.name] = await runScenario(scenario, catalog);
+      await expect(`${JSON.stringify(golden, null, 2)}\n`).toMatchFileSnapshot(
+        `./__snapshots__/routing-parity.${catalogName}.json`,
+      );
+    });
+  }
+
+  // An explicit per-request CatalogPriceResolver must route exactly like the default.
+  for (const [catalogName, catalog] of Object.entries(CATALOGS)) {
+    it(`explicit CatalogPriceResolver per request equals the baseline (${catalogName})`, async () => {
+      const golden: Record<string, GoldenRow[]> = {};
+      for (const scenario of SCENARIOS) {
+        golden[scenario.name] = await runScenario(scenario, catalog, new CatalogPriceResolver(catalog));
+      }
       await expect(`${JSON.stringify(golden, null, 2)}\n`).toMatchFileSnapshot(
         `./__snapshots__/routing-parity.${catalogName}.json`,
       );

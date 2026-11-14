@@ -20,6 +20,7 @@
  * attachment, fallback and pin persistence.
  */
 
+import type { PriceResolverPort } from '../pricing/resolver/port.js';
 import type {
   CandidateScore,
   ModelProfile,
@@ -219,6 +220,12 @@ export interface PipelineOptions {
   readonly clusterMatcher?: ClusterMatcher;
   readonly lowIntensityConfig?: LowIntensityConfig;
   readonly priceCatalog?: PriceCatalog | null;
+  /**
+   * Pipeline-wide price resolver. Omitted → a
+   * `CatalogPriceResolver` over `priceCatalog` (upstream behaviour). A per-request
+   * resolver passed to `route()` takes precedence.
+   */
+  readonly priceResolver?: PriceResolverPort;
   readonly contextFitConfig?: ContextFitConfig;
   /** Preloaded P(success) weights for tests; lazy-loads artifact when omitted (SP-105). */
   readonly pSuccessWeights?: PSuccessWeights;
@@ -272,6 +279,12 @@ export interface PipelineOptions {
    * to today.
    */
   readonly typedJudgmentConfig?: TypedJudgmentConfig;
+}
+
+/** Per-request routing inputs. */
+export interface RouteOptions {
+  /** Overrides `PipelineOptions.priceResolver` for this route only. */
+  readonly priceResolver?: PriceResolverPort;
 }
 
 // ─── Orchestrator ────────────────────────────────────────────────────────────
@@ -349,9 +362,10 @@ export class RouterPipeline {
   async route(
     request: RoutingRequest,
     fleetOverride?: readonly ModelProfile[],
+    routeOptions?: RouteOptions,
   ): Promise<RoutingDecision> {
     const queued = this.routeTail.then(() =>
-      this.routeExclusive(request, fleetOverride),
+      this.routeExclusive(request, fleetOverride, routeOptions),
     );
     // Keep the tail alive even if a call rejects (defensive: routeExclusive
     // catches stage errors, but a throw outside that catch must not wedge the
@@ -367,6 +381,7 @@ export class RouterPipeline {
   private async routeExclusive(
     request: RoutingRequest,
     fleetOverride?: readonly ModelProfile[],
+    routeOptions?: RouteOptions,
   ): Promise<RoutingDecision> {
     const start = Date.now();
     const prioritizedFleet = this.prioritizeFleetForToolHistory(
@@ -377,6 +392,9 @@ export class RouterPipeline {
       request,
       options: this.options,
       fleet: prioritizedFleet,
+      ...(routeOptions?.priceResolver !== undefined
+        ? { priceResolver: routeOptions.priceResolver }
+        : {}),
     });
 
     let currentStage: NamedPipelineStage | undefined;

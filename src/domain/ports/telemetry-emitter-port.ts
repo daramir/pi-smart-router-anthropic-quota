@@ -16,6 +16,7 @@
  * composition root (`GatewayDispatch`) wires the default.
  */
 
+import type { PriceInput } from '../pricing/resolver/port.js';
 import {
   CONTEXT_FIT_EXCEEDED,
   CONTEXT_OVERFLOW_FRONTIER_FALLBACK,
@@ -34,7 +35,6 @@ import type {
   ModelProfile,
   PlanningDelegateObservability,
   PlanningDelegatePath,
-  PriceCatalog,
   RejectedTierEntry,
   RoutePath,
   RoutingDecision,
@@ -618,5 +618,5 @@ export interface TelemetryEmitterPort {
 export type RoutingCostEstimator = (
   model: ModelProfile,
   request: RoutingRequest,
-  catalog: PriceCatalog | null,
+  catalog: PriceInput,
 ) => number;

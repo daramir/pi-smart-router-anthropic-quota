@@ -3,7 +3,7 @@
  * `resolvePrice(model, catalog)`. Channel B of the priced request view.
  */
 
-import type { ModelProfile } from '../../types/index.js';
+import type { ModelProfile, PriceCatalog } from '../../types/index.js';
 import type { ResolvedPrice } from '../price-resolution.js';
 
 export interface ResolvedRate extends ResolvedPrice {
@@ -13,4 +13,20 @@ export interface ResolvedRate extends ResolvedPrice {
 
 export interface PriceResolverPort {
   rate(model: ModelProfile): ResolvedRate;
+}
+
+/**
+ * What price-reading domain functions accept: a
+ * `PriceResolverPort` (the routing context passes `context.prices`) or,
+ * for library API compatibility, a bare catalog / `null`, which behaves
+ * exactly as `CatalogPriceResolver`.
+ */
+export type PriceInput = PriceResolverPort | PriceCatalog | null;
+
+export function isPriceResolver(input: PriceInput | undefined): input is PriceResolverPort {
+  return (
+    input !== null &&
+    input !== undefined &&
+    typeof (input as Partial<PriceResolverPort>).rate === 'function'
+  );
 }

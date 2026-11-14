@@ -17,6 +17,7 @@
  * existing import paths stay stable.
  */
 
+import type { PriceInput } from '../../domain/pricing/resolver/port.js';
 import type { ContextFitConfig } from '../../domain/routing/context-fit.js';
 import type { SessionPinner } from '../../domain/pinning/session-pinner.js';
 import type {
@@ -29,7 +30,7 @@ import type {
 } from '../../domain/types/index.js';
 import type { QuotaWindowPosition } from '../../domain/types/entities.js';
 import type { VirtualCostV2Config } from '../../domain/types/schemas.js';
-import { resolveFrugalityCostPer1M } from '../../domain/pricing/price-resolution.js';
+import { asPriceResolver } from '../../domain/pricing/price-resolution.js';
 import {
   resolveCostCalibrationRatio,
   type CostCalibrationPrior,
@@ -180,12 +181,19 @@ export {
 export function estimateRoutingCost(
   model: ModelProfile,
   request: RoutingRequest,
-  catalog: PriceCatalog | null,
+  catalog: PriceInput,
   calibration?: CostCalibrationPrior | null,
   peak?: PeakPricingOptions,
 ): number {
   const tokens = request.estimated_input_tokens ?? request.prompt_text.length;
-  const costPer1M = resolveFrugalityCostPer1M(model, catalog, peak);
+  // Report the real API-equivalent rate, not a quota-scaled
+  // effective rate. Under the catalog / CatalogPriceResolver the two are
+  // equal, so this is the same number resolveFrugalityCostPer1M gave.
+  const base =
+    model.pricing.quota_cost_per_1m !== undefined
+      ? model.pricing.quota_cost_per_1m
+      : asPriceResolver(catalog).rate(model).api_cost_per_1m;
+  const costPer1M = base * resolvePeakPricingAdjustment(model, peak).cost_multiplier;
   const calibrationRatio = resolveCostCalibrationRatio(calibration, {
     modelId: model.id,
     tier: model.tier,

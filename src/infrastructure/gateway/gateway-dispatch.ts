@@ -13,6 +13,7 @@
  * `cursor/auto` or economical API models with `cursor_quota_exhausted` telemetry.
  */
 
+import type { PriceResolverPort } from '../../domain/pricing/resolver/port.js';
 import type {
   ModelProfile,
   RoutingDecision,
@@ -185,6 +186,11 @@ export interface GatewayDispatchOptions extends PipelineOptions {
 
 export interface GatewayDispatchRequestOptions {
   readonly effectiveFleet?: readonly ModelProfile[];
+  /**
+   * Per-request price resolver (channel B of the priced view). Omitted →
+   * the pipeline default (the catalog).
+   */
+  readonly priceResolver?: PriceResolverPort;
 }
 
 // ─── Weighted model selection (T056) ─────────────────────────────────────────
@@ -275,7 +281,11 @@ export class GatewayDispatch {
     options?: GatewayDispatchRequestOptions,
   ): Promise<RoutingDecision> {
     const effectiveFleet = options?.effectiveFleet ?? this.fleet;
-    const decision = await this.pipeline.route(request, effectiveFleet);
+    const decision = await this.pipeline.route(
+      request,
+      effectiveFleet,
+      options?.priceResolver !== undefined ? { priceResolver: options.priceResolver } : undefined,
+    );
     const finalDecision = this.applyCircuitBreaker(decision, effectiveFleet);
     this.updateCacheMarker(request.session_id, finalDecision);
     return finalDecision;

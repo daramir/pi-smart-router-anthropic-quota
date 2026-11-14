@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { CatalogPriceResolver } from '../../src/domain/pricing/resolver/catalog-price-resolver.js';
 import {
   RouterPipeline,
   type StageResult,
@@ -43,6 +44,7 @@ const fleet: ModelProfile[] = [
 /** Full RoutingContext fixture — every shared field initialized to its route-start value. */
 function makeRoutingContext(overrides?: Partial<RoutingContext>): RoutingContext {
   return {
+    prices: new CatalogPriceResolver(null),
     request: makeRequest(),
     options: {},
     fleet,

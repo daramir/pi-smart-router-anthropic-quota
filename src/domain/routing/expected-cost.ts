@@ -9,13 +9,13 @@
  * local readiness, and pin/cache economics (FR-008).
  */
 
+import type { PriceInput } from '../pricing/resolver/port.js';
 import {
   computeVirtualCostV2,
   type VirtualCostV2Breakdown,
 } from '../pricing/virtual-cost-v2.js';
 import type {
   ModelProfile,
-  PriceCatalog,
   SessionPin,
   Tier,
 } from '../types/index.js';
@@ -257,7 +257,7 @@ export interface ExpectedCostBreakdown {
 
 export interface SelectTierByExpectedCostInput {
   readonly fleet: readonly ModelProfile[];
-  readonly priceCatalog: PriceCatalog | null;
+  readonly priceCatalog: PriceInput;
   readonly estTokens: number;
   readonly pSuccessCheap: number;
   /** Cost-quality tradeoff in [0, 1]; higher favors economical tiers (SP-106). */
@@ -320,7 +320,7 @@ function resolveCheapestModelForTier(
 export function resolveTierCostPer1M(
   tier: Tier,
   fleet: readonly ModelProfile[],
-  priceCatalog: PriceCatalog | null,
+  priceCatalog: PriceInput,
 ): number {
   const model = resolveCheapestModelForTier(fleet, tier);
   if (!model) {
@@ -332,7 +332,7 @@ export function resolveTierCostPer1M(
 export interface ResolveTierVirtualCostInput {
   readonly tier: Tier;
   readonly fleet: readonly ModelProfile[];
-  readonly priceCatalog: PriceCatalog | null;
+  readonly priceCatalog: PriceInput;
   readonly estTokens: number;
   readonly quotaWindowPosition?: QuotaWindowPosition;
   readonly virtualCostV2Config?: VirtualCostV2Config;
@@ -466,7 +466,7 @@ export function formatVirtualCostV2Explain(
 export function computeExpectedCost(
   tier: Tier,
   pSuccess: number,
-  priceCatalog: PriceCatalog | null,
+  priceCatalog: PriceInput,
   estTokens: number,
   escalationCostUsd: number,
   options?: {

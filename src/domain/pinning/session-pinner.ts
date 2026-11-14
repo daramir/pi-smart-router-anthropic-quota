@@ -15,10 +15,10 @@
  * may use an economical model on the same provider without breaking the pin.
  */
 
+import type { PriceInput } from '../pricing/resolver/port.js';
 import type {
   ModelProfile,
   PinReason,
-  PriceCatalog,
   RoutingRequest,
   SaarConfig,
   SaarSessionState,
@@ -139,7 +139,7 @@ const TOKENS_PER_M = 1_000_000;
 
 /** Virtual cost v2 context for subscription-aware breakeven (SP-149). */
 export interface ModelSwitchBreakevenContext {
-  readonly priceCatalog?: PriceCatalog | null;
+  readonly priceCatalog?: PriceInput;
   readonly quotaWindowPosition?: QuotaWindowPosition;
   readonly virtualCostV2Config?: VirtualCostV2Config;
 }

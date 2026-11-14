@@ -8,7 +8,8 @@
  * (context-overflow escalation markers) are written to the shared context.
  */
 
-import type { PriceCatalog, RoutingRequest } from '../types/index.js';
+import type { PriceInput } from '../pricing/resolver/port.js';
+import type { RoutingRequest } from '../types/index.js';
 import type { PinLookupResult } from '../pinning/session-pinner.js';
 import { FORCE_REJECTED_NOT_IN_FLEET } from '../pinning/session-pinner.js';
 import { evaluateLoopEscalation } from '../pinning/loop-escalation.js';
@@ -93,7 +94,7 @@ export function createSessionPinStage(): PipelineStage {
       const existingPin = pinner.getPin(request.session_id);
       const saarRequest = enrichRequestWithSaarCandidate(request, context.fleet);
       const result = pinner.lookupPin(saarRequest, context.fleet);
-      const priceCatalog = context.options.priceCatalog ?? null;
+      const priceCatalog = context.prices;
       const costEstimator = context.options.costEstimator;
 
       switch (result.action) {
@@ -217,7 +218,7 @@ function forceRejectedDecision(
   context: RoutingContext,
   request: RoutingRequest,
   result: PinLookupResult,
-  priceCatalog: PriceCatalog | null,
+  priceCatalog: PriceInput,
 ): StageResult {
   const fallbackModel = safeCloudDefault(context.fleet, {
     request,

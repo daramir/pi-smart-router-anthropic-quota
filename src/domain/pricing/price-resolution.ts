@@ -17,6 +17,11 @@ import {
   resolvePeakPricingAdjustment,
   type PeakPricingOptions,
 } from './peak-pricing.js';
+import {
+  isPriceResolver,
+  type PriceInput,
+  type PriceResolverPort,
+} from './resolver/port.js';
 
 export interface ResolvedPrice {
   readonly model_id: string;
@@ -73,12 +78,28 @@ export function resolvePrice(
  */
 export function resolveFrugalityCostPer1M(
   model: ModelProfile,
-  catalog: PriceCatalog | null,
+  prices: PriceInput,
   peak?: PeakPricingOptions,
 ): number {
   const base =
     model.pricing.quota_cost_per_1m !== undefined
       ? model.pricing.quota_cost_per_1m
-      : resolvePrice(model, catalog).cost_per_1m_tokens;
+      : asPriceResolver(prices).rate(model).cost_per_1m_tokens;
   return base * resolvePeakPricingAdjustment(model, peak).cost_multiplier;
+}
+
+/**
+ * Normalize a {@link PriceInput}: a resolver is returned as is; a catalog or
+ * `null` gets the catalog adapter (`resolvePrice`, `api_cost_per_1m` equal to the
+ * resolved rate), identical to `CatalogPriceResolver`.
+ */
+export function asPriceResolver(prices: PriceInput): PriceResolverPort {
+  if (isPriceResolver(prices)) return prices;
+  const catalog: PriceCatalog | null = prices;
+  return {
+    rate(model) {
+      const resolved = resolvePrice(model, catalog);
+      return { ...resolved, api_cost_per_1m: resolved.cost_per_1m_tokens };
+    },
+  };
 }

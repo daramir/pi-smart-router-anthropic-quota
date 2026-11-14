@@ -11,9 +11,9 @@
  * the router-pipeline ↔ stage-helpers reference is not a runtime cycle.
  */
 
+import type { PriceInput } from '../pricing/resolver/port.js';
 import type {
   ModelProfile,
-  PriceCatalog,
   RoutingDecision,
   RoutingRequest,
   Tier,
@@ -138,7 +138,7 @@ export function withEstimatedCost(
   request: RoutingRequest,
   model: ModelProfile,
   decision: RoutingDecision,
-  priceCatalog: PriceCatalog | null,
+  priceCatalog: PriceInput,
   costEstimator?: RoutingCostEstimator,
 ): RoutingDecision {
   if (!costEstimator) {

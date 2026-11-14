@@ -137,7 +137,7 @@ export function createHydraMatchStage(): PipelineStage {
             routing_latency_ms: result.elapsedMs,
             pin_reason: null,
           },
-          context.options.priceCatalog ?? null,
+          context.prices,
           context.options.costEstimator,
         ),
       };
@@ -215,7 +215,7 @@ function degradedRouteStage(
         routing_latency_ms: 0,
         pin_reason: null,
       },
-      context.options.priceCatalog ?? null,
+      context.prices,
       context.options.costEstimator,
     ),
   };

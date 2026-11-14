@@ -84,7 +84,7 @@ export function buildContextOverflowFallbackDecision(
       routing_latency_ms: elapsedMs,
       pin_reason: null,
     },
-    context.options.priceCatalog ?? null,
+    context.prices,
     context.options.costEstimator,
   );
 }

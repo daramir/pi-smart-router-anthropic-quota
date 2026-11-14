@@ -238,7 +238,7 @@ function selectExpectedCostTierHint(
 
   const selection = selectTierByExpectedCost({
     fleet: context.fleet,
-    priceCatalog: context.options.priceCatalog ?? null,
+    priceCatalog: context.prices,
     estTokens,
     pSuccessCheap,
     alpha,

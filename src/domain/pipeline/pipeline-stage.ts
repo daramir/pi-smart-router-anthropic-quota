@@ -20,6 +20,8 @@ import type {
   Tier,
 } from '../types/index.js';
 import type { HardwareProbeResult } from '../ports/hardware-probe-port.js';
+import { CatalogPriceResolver } from '../pricing/resolver/catalog-price-resolver.js';
+import type { PriceResolverPort } from '../pricing/resolver/port.js';
 import type { TriageResult } from '../triage/triage-engine.js';
 import type { MatchResult } from '../matching/hydra-matcher.js';
 import type { ClusterMatchResult } from '../matching/cluster-matcher.js';
@@ -48,6 +50,13 @@ import type {
  *   by later stages and by the orchestrator's telemetry/feature attachment.
  */
 export interface RoutingContext {
+  /**
+   * Price source every price-reading stage uses. Resolved once
+   * per route: per-request resolver ?? `options.priceResolver` ??
+   * `CatalogPriceResolver(options.priceCatalog)` — the last is the upstream behaviour.
+   */
+  readonly prices: PriceResolverPort;
+
   /** Incoming request being routed. Immutable for the route's lifetime. */
   readonly request: RoutingRequest;
 
@@ -144,8 +153,14 @@ export function createRoutingContext(args: {
   readonly request: RoutingRequest;
   readonly options: PipelineOptions;
   readonly fleet: readonly ModelProfile[];
+  /** Per-request override (`GatewayDispatchRequestOptions.priceResolver`). */
+  readonly priceResolver?: PriceResolverPort;
 }): RoutingContext {
   return {
+    prices:
+      args.priceResolver ??
+      args.options.priceResolver ??
+      new CatalogPriceResolver(args.options.priceCatalog ?? null),
     request: args.request,
     options: args.options,
     fleet: args.fleet,

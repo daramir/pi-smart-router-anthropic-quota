@@ -87,7 +87,7 @@ function resolveBreakevenContext(
   }
 
   return {
-    priceCatalog: context.options.priceCatalog ?? null,
+    priceCatalog: context.prices,
     ...(context.options.quotaWindowPosition !== undefined
       ? { quotaWindowPosition: context.options.quotaWindowPosition }
       : {}),
@@ -153,7 +153,7 @@ function tryPlanningDelegateDecision(
         routing_latency_ms: 0,
         pin_reason: null,
       },
-      context.options.priceCatalog ?? null,
+      context.prices,
       context.options.costEstimator,
     ),
   };
@@ -370,7 +370,7 @@ export function createTurnEnvelopeStage(): PipelineStage {
             routing_latency_ms: 0,
             pin_reason: null,
           },
-          context.options.priceCatalog ?? null,
+          context.prices,
           context.options.costEstimator,
         ),
       };
