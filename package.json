@@ -40,6 +40,7 @@
     "src",
     "bin",
     ".pi/extensions/smart-router",
+    ".pi/extensions/anthropic-quota",
     "!.pi/extensions/smart-router/node_modules",
     "!.pi/extensions/smart-router/node_modules/**",
     "!.pi/extensions/smart-router/package-lock.json",
@@ -135,7 +136,8 @@
   },
   "pi": {
     "extensions": [
-      ".pi/extensions/smart-router/index.ts"
+      ".pi/extensions/smart-router/index.ts",
+      ".pi/extensions/anthropic-quota/index.ts"
     ],
     "skills": [
       "./skills"

@@ -324,3 +324,44 @@ export {
   exportTelemetryContrib,
   parseExportTelemetryContribArgs,
 } from './cli/smart-router-cli.js';
+
+// ─── anthropic-quota (fork-only, additive) ──────────────────────────────────
+// Consumed by `.pi/extensions/anthropic-quota/` through this facade (SP-257).
+export {
+  QUOTA_SNAPSHOT_VERSION,
+  parseQuotaSnapshot,
+  type QuotaProviderEntry,
+  type QuotaSnapshot,
+  type QuotaSnapshotPort,
+  type QuotaView,
+  type QuotaWindow,
+} from './domain/types/quota-snapshot.js';
+export {
+  DEFAULT_USER_CONFIG,
+  UserConfigSchema,
+  type AnthropicQuotaUserConfig,
+  type UserConfig,
+} from './domain/types/user-config.js';
+export {
+  globalUserConfigPath,
+  loadUserConfig,
+  projectUserConfigPath,
+  type LoadedUserConfig,
+} from './config/user-config-loader.js';
+export {
+  familyOf,
+  quotaEntryHasData,
+  quotaLocked,
+  quotaPressure,
+  stepMultiplier,
+  type QuotaMultiplierConfig,
+} from './domain/pricing/quota-multiplier.js';
+export { fetchAnthropicUsage, type UsageResult } from './infrastructure/quota-feed/anthropic-usage-client.js';
+export { type CheckMode, type QuotaPollConfig } from './infrastructure/quota-feed/cadence.js';
+export {
+  discoverSubscriptionProviders,
+  type DiscoveryRegistry,
+  type DiscoveryResult,
+} from './infrastructure/quota-feed/discovery.js';
+export { QuotaFeed, type CheckOutcome, type ProviderFeedStatus } from './infrastructure/quota-feed/quota-feed.js';
+export { SnapshotStore } from './infrastructure/quota-feed/snapshot-store.js';
