@@ -1,0 +1,4 @@
+{
+  "five_hour": { "utilization": "46%", "resets_at": "2026-11-14T15:50:00+00:00" },
+  "seven_day": { "utilization": 10.0, "resets_at": "2026-11-16T05:00:00+00:00" }
+}

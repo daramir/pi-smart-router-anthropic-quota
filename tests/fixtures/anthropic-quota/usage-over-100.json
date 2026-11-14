@@ -1,0 +1,4 @@
+{
+  "five_hour": { "utilization": 180.0, "resets_at": "2026-11-14T15:50:00+00:00", "locked_reason": null },
+  "seven_day": { "utilization": 101.0, "resets_at": "not-a-date", "locked_reason": null }
+}

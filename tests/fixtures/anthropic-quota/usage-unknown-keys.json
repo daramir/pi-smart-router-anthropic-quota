@@ -1,0 +1,6 @@
+{
+  "five_hour": { "utilization": 5.0, "resets_at": "2026-11-14T15:50:00+00:00", "locked_reason": null, "new_field": 1 },
+  "seven_day": { "utilization": 7.0, "resets_at": null },
+  "seven_day_oauth_apps": { "utilization": 1.0 },
+  "some_future_block": { "a": [1, 2, 3] }
+}

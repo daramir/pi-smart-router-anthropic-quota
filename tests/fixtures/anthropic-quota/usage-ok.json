@@ -1,0 +1,9 @@
+{
+  "five_hour": { "utilization": 46.0, "resets_at": "2026-11-14T15:50:00.123456+00:00", "locked_reason": null },
+  "seven_day": { "utilization": 10.0, "resets_at": "2026-11-16T05:00:00+00:00", "locked_reason": null },
+  "seven_day_opus": null,
+  "seven_day_sonnet": null,
+  "extra_usage": { "is_enabled": false, "monthly_limit": null },
+  "seven_day_breakdown": { "rows": null },
+  "limits": null
+}
