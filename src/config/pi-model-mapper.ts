@@ -26,7 +26,7 @@
  */
 
 import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { z } from 'zod';
 
@@ -39,8 +39,15 @@ import type {
   Tier,
 } from '../domain/types/entities.js';
 
-/** Checked-in ingest artifact from `npm run routing:ingest-benchmarks` (SP-134). */
-export const DEFAULT_BENCHMARK_PROFILES_PATH = resolve('config', 'benchmark-profiles.json');
+/**
+ * Checked-in ingest artifact from `npm run routing:ingest-benchmarks` (SP-134).
+ * Resolved relative to this module, not `process.cwd()`, so the artifact is found
+ * when pi runs in any directory. `src/config` (TS via jiti) and `dist/config`
+ * both sit two levels below the package root.
+ */
+export const DEFAULT_BENCHMARK_PROFILES_PATH = fileURLToPath(
+  new URL('../../config/benchmark-profiles.json', import.meta.url),
+);
 
 /** Whether HyDRA capabilities came from the ingest artifact (or alias) vs regex defaults. */
 export type CapabilitySource = 'benchmark' | 'pattern_default';
