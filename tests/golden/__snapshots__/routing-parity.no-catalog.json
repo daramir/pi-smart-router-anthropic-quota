@@ -1,0 +1,410 @@
+{
+  "trivial-format": [
+    {
+      "turn": "trivial-format#0",
+      "turn_type": "main_loop",
+      "estimated_input_tokens": 6,
+      "selected_model_id": "claude-haiku-5-5",
+      "tier": "economical-cloud",
+      "stage": "triage",
+      "reason_code": "keyword_economical",
+      "estimated_cost_usd": null
+    }
+  ],
+  "trivial-lint": [
+    {
+      "turn": "trivial-lint#0",
+      "turn_type": "main_loop",
+      "estimated_input_tokens": 4,
+      "selected_model_id": "deepseek/deepseek-v4-flash",
+      "tier": "economical-cloud",
+      "stage": "hydra_match",
+      "reason_code": "hydra_embedding_match",
+      "estimated_cost_usd": 4.64e-7
+    }
+  ],
+  "typo": [
+    {
+      "turn": "typo#0",
+      "turn_type": "main_loop",
+      "estimated_input_tokens": 7,
+      "selected_model_id": "claude-haiku-5-5",
+      "tier": "economical-cloud",
+      "stage": "triage",
+      "reason_code": "keyword_economical",
+      "estimated_cost_usd": null
+    }
+  ],
+  "planning-small": [
+    {
+      "turn": "planning-small#0",
+      "turn_type": "planning",
+      "estimated_input_tokens": 17,
+      "selected_model_id": "claude-sonnet-5-5",
+      "tier": "frontier-cloud",
+      "stage": "turn_envelope",
+      "reason_code": "turn_planning",
+      "estimated_cost_usd": 0.000102
+    }
+  ],
+  "architect": [
+    {
+      "turn": "architect#0",
+      "turn_type": "planning",
+      "estimated_input_tokens": 17,
+      "selected_model_id": "claude-sonnet-5-5",
+      "tier": "frontier-cloud",
+      "stage": "turn_envelope",
+      "reason_code": "turn_planning",
+      "estimated_cost_usd": 0.000102
+    }
+  ],
+  "planning-large-context": [
+    {
+      "turn": "planning-large-context#0",
+      "turn_type": "planning",
+      "estimated_input_tokens": 121000,
+      "selected_model_id": "claude-sonnet-5-5",
+      "tier": "frontier-cloud",
+      "stage": "turn_envelope",
+      "reason_code": "turn_planning",
+      "estimated_cost_usd": 0.726
+    }
+  ],
+  "main-loop-medium": [
+    {
+      "turn": "main-loop-medium#0",
+      "turn_type": "main_loop",
+      "estimated_input_tokens": 17,
+      "selected_model_id": "deepseek/deepseek-v4-flash",
+      "tier": "economical-cloud",
+      "stage": "hydra_match",
+      "reason_code": "hydra_embedding_match",
+      "estimated_cost_usd": 0.000001972
+    }
+  ],
+  "main-loop-codegen": [
+    {
+      "turn": "main-loop-codegen#0",
+      "turn_type": "main_loop",
+      "estimated_input_tokens": 16,
+      "selected_model_id": "claude-haiku-5-5",
+      "tier": "economical-cloud",
+      "stage": "fallback",
+      "reason_code": "safe_cloud_default",
+      "estimated_cost_usd": null
+    }
+  ],
+  "main-loop-tooluse": [
+    {
+      "turn": "main-loop-tooluse#0",
+      "turn_type": "main_loop",
+      "estimated_input_tokens": 15,
+      "selected_model_id": "claude-haiku-5-5",
+      "tier": "economical-cloud",
+      "stage": "fallback",
+      "reason_code": "safe_cloud_default",
+      "estimated_cost_usd": null
+    }
+  ],
+  "main-loop-large-context": [
+    {
+      "turn": "main-loop-large-context#0",
+      "turn_type": "main_loop",
+      "estimated_input_tokens": 121000,
+      "selected_model_id": "claude-opus-5-5",
+      "tier": "frontier-cloud",
+      "stage": "triage",
+      "reason_code": "keyword_frontier",
+      "estimated_cost_usd": null
+    }
+  ],
+  "main-loop-huge-context": [
+    {
+      "turn": "main-loop-huge-context#0",
+      "turn_type": "main_loop",
+      "estimated_input_tokens": 231000,
+      "selected_model_id": "deepseek/deepseek-v4-flash",
+      "tier": "economical-cloud",
+      "stage": "hydra_match",
+      "reason_code": "hydra_embedding_match",
+      "estimated_cost_usd": 0.026796
+    }
+  ],
+  "long-transcript-chars": [
+    {
+      "turn": "long-transcript-chars#0",
+      "turn_type": "main_loop",
+      "estimated_input_tokens": 10005,
+      "selected_model_id": "deepseek/deepseek-v4-flash",
+      "tier": "economical-cloud",
+      "stage": "hydra_match",
+      "reason_code": "hydra_embedding_match",
+      "estimated_cost_usd": 0.00116058
+    }
+  ],
+  "tool-loop-pinned": [
+    {
+      "turn": "tool-loop-pinned#0",
+      "turn_type": "main_loop",
+      "estimated_input_tokens": 11,
+      "selected_model_id": "deepseek/deepseek-v4-flash",
+      "tier": "economical-cloud",
+      "stage": "hydra_match",
+      "reason_code": "hydra_embedding_match",
+      "estimated_cost_usd": 0.000001276
+    },
+    {
+      "turn": "tool-loop-pinned#1",
+      "turn_type": "tool_result",
+      "estimated_input_tokens": 1000,
+      "selected_model_id": "deepseek/deepseek-v4-flash",
+      "tier": "economical-cloud",
+      "stage": "turn_envelope",
+      "reason_code": "turn_tool_result",
+      "estimated_cost_usd": 0.000116
+    },
+    {
+      "turn": "tool-loop-pinned#2",
+      "turn_type": "tool_result",
+      "estimated_input_tokens": 1000,
+      "selected_model_id": "deepseek/deepseek-v4-flash",
+      "tier": "economical-cloud",
+      "stage": "turn_envelope",
+      "reason_code": "turn_tool_result",
+      "estimated_cost_usd": 0.000116
+    },
+    {
+      "turn": "tool-loop-pinned#3",
+      "turn_type": "tool_result",
+      "estimated_input_tokens": 1000,
+      "selected_model_id": "deepseek/deepseek-v4-flash",
+      "tier": "economical-cloud",
+      "stage": "turn_envelope",
+      "reason_code": "turn_tool_result",
+      "estimated_cost_usd": 0.000116
+    }
+  ],
+  "tool-failure-loop": [
+    {
+      "turn": "tool-failure-loop#0",
+      "turn_type": "main_loop",
+      "estimated_input_tokens": 8,
+      "selected_model_id": "deepseek/deepseek-v4-flash",
+      "tier": "economical-cloud",
+      "stage": "hydra_match",
+      "reason_code": "hydra_embedding_match",
+      "estimated_cost_usd": 9.28e-7
+    },
+    {
+      "turn": "tool-failure-loop#1",
+      "turn_type": "tool_result",
+      "estimated_input_tokens": 1000,
+      "selected_model_id": "deepseek/deepseek-v4-flash",
+      "tier": "economical-cloud",
+      "stage": "turn_envelope",
+      "reason_code": "turn_tool_result",
+      "estimated_cost_usd": 0.000116
+    },
+    {
+      "turn": "tool-failure-loop#2",
+      "turn_type": "tool_result",
+      "estimated_input_tokens": 1000,
+      "selected_model_id": "deepseek/deepseek-v4-flash",
+      "tier": "economical-cloud",
+      "stage": "turn_envelope",
+      "reason_code": "turn_tool_result",
+      "estimated_cost_usd": 0.000116
+    },
+    {
+      "turn": "tool-failure-loop#3",
+      "turn_type": "tool_result",
+      "estimated_input_tokens": 1000,
+      "selected_model_id": "deepseek/deepseek-v4-flash",
+      "tier": "economical-cloud",
+      "stage": "turn_envelope",
+      "reason_code": "turn_tool_result",
+      "estimated_cost_usd": 0.000116
+    },
+    {
+      "turn": "tool-failure-loop#4",
+      "turn_type": "tool_result",
+      "estimated_input_tokens": 1000,
+      "selected_model_id": "deepseek/deepseek-v4-flash",
+      "tier": "economical-cloud",
+      "stage": "turn_envelope",
+      "reason_code": "turn_tool_result",
+      "estimated_cost_usd": 0.000116
+    }
+  ],
+  "tool-result-large-context": [
+    {
+      "turn": "tool-result-large-context#0",
+      "turn_type": "tool_result",
+      "estimated_input_tokens": 121000,
+      "selected_model_id": "deepseek/deepseek-v4-flash",
+      "tier": "economical-cloud",
+      "stage": "turn_envelope",
+      "reason_code": "turn_tool_result",
+      "estimated_cost_usd": 0.014036
+    }
+  ],
+  "multi-turn-session": [
+    {
+      "turn": "multi-turn-session#0",
+      "turn_type": "main_loop",
+      "estimated_input_tokens": 6,
+      "selected_model_id": "deepseek/deepseek-v4-flash",
+      "tier": "economical-cloud",
+      "stage": "hydra_match",
+      "reason_code": "hydra_embedding_match",
+      "estimated_cost_usd": 6.96e-7
+    },
+    {
+      "turn": "multi-turn-session#1",
+      "turn_type": "planning",
+      "estimated_input_tokens": 1000,
+      "selected_model_id": "deepseek/deepseek-v4-flash",
+      "tier": "economical-cloud",
+      "stage": "turn_envelope",
+      "reason_code": "planning_delegate",
+      "estimated_cost_usd": 0.000116
+    },
+    {
+      "turn": "multi-turn-session#2",
+      "turn_type": "main_loop",
+      "estimated_input_tokens": 1000,
+      "selected_model_id": "deepseek/deepseek-v4-flash",
+      "tier": "economical-cloud",
+      "stage": "session_pin",
+      "reason_code": "session_pinned",
+      "estimated_cost_usd": 0.000116
+    },
+    {
+      "turn": "multi-turn-session#3",
+      "turn_type": "main_loop",
+      "estimated_input_tokens": 1000,
+      "selected_model_id": "deepseek/deepseek-v4-flash",
+      "tier": "economical-cloud",
+      "stage": "session_pin",
+      "reason_code": "session_pinned",
+      "estimated_cost_usd": 0.000116
+    }
+  ],
+  "subagent-small": [
+    {
+      "turn": "subagent-small#0",
+      "turn_type": "subagent",
+      "estimated_input_tokens": 8,
+      "selected_model_id": "deepseek/deepseek-v4-flash",
+      "tier": "economical-cloud",
+      "stage": "turn_envelope",
+      "reason_code": "turn_subagent",
+      "estimated_cost_usd": 9.28e-7
+    }
+  ],
+  "subagent-hard": [
+    {
+      "turn": "subagent-hard#0",
+      "turn_type": "subagent",
+      "estimated_input_tokens": 13,
+      "selected_model_id": "deepseek/deepseek-v4-flash",
+      "tier": "economical-cloud",
+      "stage": "turn_envelope",
+      "reason_code": "turn_subagent",
+      "estimated_cost_usd": 0.000001508
+    }
+  ],
+  "force-opus": [
+    {
+      "turn": "force-opus#0",
+      "turn_type": "main_loop",
+      "estimated_input_tokens": 5,
+      "selected_model_id": "claude-opus-5-5",
+      "tier": "frontier-cloud",
+      "stage": "session_pin",
+      "reason_code": "session_pinned",
+      "estimated_cost_usd": 0.00006
+    }
+  ],
+  "force-unknown": [
+    {
+      "turn": "force-unknown#0",
+      "turn_type": "main_loop",
+      "estimated_input_tokens": 6,
+      "selected_model_id": "claude-haiku-5-5",
+      "tier": "economical-cloud",
+      "stage": "session_pin",
+      "reason_code": "force_rejected_not_in_fleet",
+      "estimated_cost_usd": 0.0000018
+    }
+  ],
+  "force-then-continue": [
+    {
+      "turn": "force-then-continue#0",
+      "turn_type": "main_loop",
+      "estimated_input_tokens": 6,
+      "selected_model_id": "deepseek/deepseek-v4-pro",
+      "tier": "economical-cloud",
+      "stage": "session_pin",
+      "reason_code": "session_pinned",
+      "estimated_cost_usd": 0.0000036
+    },
+    {
+      "turn": "force-then-continue#1",
+      "turn_type": "main_loop",
+      "estimated_input_tokens": 1000,
+      "selected_model_id": "deepseek/deepseek-v4-pro",
+      "tier": "economical-cloud",
+      "stage": "session_pin",
+      "reason_code": "session_pinned",
+      "estimated_cost_usd": 0.0006
+    }
+  ],
+  "compaction": [
+    {
+      "turn": "compaction#0",
+      "turn_type": "main_loop",
+      "estimated_input_tokens": 7,
+      "selected_model_id": "claude-opus-5-5",
+      "tier": "frontier-cloud",
+      "stage": "triage",
+      "reason_code": "keyword_frontier",
+      "estimated_cost_usd": null
+    },
+    {
+      "turn": "compaction#1",
+      "turn_type": "main_loop",
+      "estimated_input_tokens": 121000,
+      "selected_model_id": "deepseek/deepseek-v4-flash",
+      "tier": "economical-cloud",
+      "stage": "hydra_match",
+      "reason_code": "hydra_embedding_match",
+      "estimated_cost_usd": 0.014036
+    }
+  ],
+  "empty-transcript": [
+    {
+      "turn": "empty-transcript#0",
+      "turn_type": "unknown",
+      "estimated_input_tokens": 0,
+      "selected_model_id": "anthropic/claude-sonnet-5.5",
+      "tier": "frontier-cloud",
+      "stage": "hydra_match",
+      "reason_code": "hydra_embedding_match",
+      "estimated_cost_usd": 0
+    }
+  ],
+  "unknown-requirements": [
+    {
+      "turn": "unknown-requirements#0",
+      "turn_type": "main_loop",
+      "estimated_input_tokens": 3,
+      "selected_model_id": "deepseek/deepseek-v4-flash",
+      "tier": "economical-cloud",
+      "stage": "hydra_match",
+      "reason_code": "hydra_embedding_match",
+      "estimated_cost_usd": 3.48e-7
+    }
+  ]
+}
