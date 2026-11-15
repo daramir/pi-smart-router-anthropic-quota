@@ -16,13 +16,14 @@ import { constants as fsc, promises as fs } from 'node:fs';
 import { join } from 'node:path';
 
 import {
+  QUOTA_SNAPSHOT_FILE,
   QUOTA_SNAPSHOT_VERSION,
   parseQuotaSnapshot,
   type QuotaProviderEntry,
   type QuotaSnapshot,
 } from '../../domain/types/quota-snapshot.js';
 
-export const SNAPSHOT_FILE = 'anthropic-quota.json';
+export const SNAPSHOT_FILE = QUOTA_SNAPSHOT_FILE;
 export const LEASE_FILE = 'anthropic-quota.lock';
 export const DEFAULT_LEASE_TTL_MS = 30_000;
 

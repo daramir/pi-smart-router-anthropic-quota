@@ -328,6 +328,8 @@ export {
 // ─── anthropic-quota (fork-only, additive) ──────────────────────────────────
 // Consumed by `.pi/extensions/anthropic-quota/` through this facade (SP-257).
 export {
+  QUOTA_EVENTS,
+  QUOTA_SNAPSHOT_FILE,
   QUOTA_SNAPSHOT_VERSION,
   parseQuotaSnapshot,
   type QuotaProviderEntry,
@@ -369,3 +371,11 @@ export {
 } from './infrastructure/quota-feed/discovery.js';
 export { QuotaFeed, type CheckOutcome, type ProviderFeedStatus } from './infrastructure/quota-feed/quota-feed.js';
 export { SnapshotStore } from './infrastructure/quota-feed/snapshot-store.js';
+export {
+  CompositeQuotaSnapshotPort,
+  InProcessQuotaHints,
+  SnapshotFileReader,
+  bindQuotaReaderEvents,
+  type QuotaEventBus,
+  type SnapshotFileReaderOptions,
+} from './infrastructure/quota-read/index.js';

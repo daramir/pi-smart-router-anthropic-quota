@@ -10,6 +10,17 @@ import { z } from 'zod';
 
 export const QUOTA_SNAPSHOT_VERSION = 1 as const;
 
+/** Snapshot file name under `<agentDir>/state/`. */
+export const QUOTA_SNAPSHOT_FILE = 'anthropic-quota.json';
+
+/** pi.events channels between the feed and the router. */
+export const QUOTA_EVENTS = Object.freeze({
+  /** Feed → router after every snapshot write: `{ provider }`. */
+  updated: 'anthropic-quota:updated',
+  /** Router → feed when a subscription call is rate limited: `{ provider, until }`. */
+  lockHint: 'anthropic-quota:lock-hint',
+} as const);
+
 const IsoDateTime = z.string().datetime({ offset: true });
 
 /** One usage window. `u` is utilization normalized to [0, 1.5] (÷100, clamped by the feed). */

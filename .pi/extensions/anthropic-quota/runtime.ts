@@ -24,6 +24,7 @@ import { join } from 'node:path';
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 
 import {
+  QUOTA_EVENTS,
   QuotaFeed,
   SnapshotStore,
   discoverSubscriptionProviders,
@@ -37,8 +38,8 @@ import {
 import { formatProviderStatus } from './format.js';
 
 export const COMMAND = 'anthropic-quota';
-export const EVENT_UPDATED = 'anthropic-quota:updated';
-export const EVENT_LOCK_HINT = 'anthropic-quota:lock-hint';
+export const EVENT_UPDATED = QUOTA_EVENTS.updated;
+export const EVENT_LOCK_HINT = QUOTA_EVENTS.lockHint;
 const SHUTDOWN_DRAIN_MS = 1000;
 
 export interface QuotaExtensionDeps {
