@@ -326,6 +326,14 @@ export {
 } from './cli/smart-router-cli.js';
 
 // ─── anthropic-quota (fork-only, additive) ──────────────────────────────────
+export {
+  composeRoutingFeatures,
+  type RequestView,
+  type RequestViewFn,
+  type RoutingFeaturePorts,
+  type RoutingFeatures,
+} from './composition/routing-features.js';
+export type { FleetFilter, FleetFilterContext } from './domain/routing/fleet-filters/fleet-filter.js';
 // Consumed by `.pi/extensions/anthropic-quota/` through this facade (SP-257).
 export {
   QUOTA_EVENTS,

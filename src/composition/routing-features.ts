@@ -1,0 +1,169 @@
+/**
+ * Composition root for the opt-in routing features: the single place that
+ * maps the user config to implementations. The smart-router extension and
+ * `pi router explain` both call it, so explain reproduces live routing.
+ *
+ * With no config, or a config that enables nothing, `requestView` is `null`
+ * and callers take the upstream routing path unchanged.
+ *
+ * Per routed request, `requestView` runs:
+ *   1. quotes   = pipeline.quoteFleet(fleet, ctx)       single producer
+ *   2. fleet    = projected profiles (effective prices, excluded → unhealthy)
+ *   3. resolver = QuotedPriceResolver over the same quotes
+ *   4. fleet    = fleetFilters applied in order to the projected fleet
+ */
+
+import { createPricingPipeline } from '../domain/pricing/pipeline/create-pricing-pipeline.js';
+import {
+  buildPricedRequestView,
+  type PricedRequestView,
+} from '../domain/pricing/pipeline/request-view.js';
+import { CatalogBaseStage } from '../domain/pricing/pipeline/stages/catalog-base-stage.js';
+import { ForceExemptionStage } from '../domain/pricing/pipeline/stages/force-exemption-stage.js';
+import { SubscriptionQuotaStage } from '../domain/pricing/pipeline/stages/subscription-quota-stage.js';
+import { TieredRateStage } from '../domain/pricing/pipeline/stages/tiered-rate-stage.js';
+import type { PriceContext, PricingPipeline, PricingStage } from '../domain/pricing/pipeline/types.js';
+import { CatalogPriceResolver } from '../domain/pricing/resolver/catalog-price-resolver.js';
+import type { FleetFilter } from '../domain/routing/fleet-filters/fleet-filter.js';
+import type { ModelProfile, PriceCatalog, RoutingRequest } from '../domain/types/index.js';
+import type { QuotaSnapshotPort } from '../domain/types/quota-snapshot.js';
+import type { UserConfig } from '../domain/types/user-config.js';
+
+export interface RoutingFeaturePorts {
+  /** Current price catalog; read on every request so cache refreshes apply. */
+  readonly catalog?: (() => PriceCatalog | null) | undefined;
+  /** Required for `anthropic_quota`; without it the quota stage is not wired. */
+  readonly quotaSnapshot?: QuotaSnapshotPort | undefined;
+  /** Subscription providers and model-id collisions from discovery. */
+  readonly subscription?:
+    | {
+        readonly candidateProviders?: readonly string[] | undefined;
+        readonly collisions?: ReadonlyMap<string, readonly string[]> | undefined;
+      }
+    | undefined;
+  readonly onDuplicateModelId?: ((modelId: string) => void) | undefined;
+}
+
+export type RequestView = PricedRequestView;
+
+export type RequestViewFn = (
+  fleet: readonly ModelProfile[],
+  request: RoutingRequest,
+  now: Date,
+) => RequestView;
+
+export interface RoutingFeatures {
+  /** Stages after the catalog base, in pipeline order; `[]` when pricing is off. */
+  readonly pricingStages: readonly PricingStage[];
+  /** `[]` when no filter is enabled. */
+  readonly fleetFilters: readonly FleetFilter[];
+  /** Apply hard context-fit limits to Turn Envelope candidates. */
+  readonly turnEnvelopeContextFit: boolean;
+  /** `null` when there are no pricing stages and no filters. */
+  readonly requestView: RequestViewFn | null;
+  /** Config problems to show the user once (never contains secrets). */
+  readonly warnings: readonly string[];
+}
+
+const NONE: RoutingFeatures = Object.freeze({
+  pricingStages: Object.freeze([]) as readonly PricingStage[],
+  fleetFilters: Object.freeze([]) as readonly FleetFilter[],
+  turnEnvelopeContextFit: false,
+  requestView: null,
+  warnings: Object.freeze([]) as readonly string[],
+});
+
+export function composeRoutingFeatures(
+  config: UserConfig | null,
+  ports: RoutingFeaturePorts = {},
+): RoutingFeatures {
+  if (!config) return NONE;
+  const warnings: string[] = [];
+
+  const pricingStages: PricingStage[] = [];
+  if (config.pricing.tiered_pricing.enabled) pricingStages.push(new TieredRateStage());
+  if (config.anthropic_quota.enabled) {
+    if (ports.quotaSnapshot) {
+      pricingStages.push(
+        new SubscriptionQuotaStage(ports.quotaSnapshot, {
+          multiplier: config.anthropic_quota.multiplier,
+          stale_after_s: config.anthropic_quota.stale_after_s,
+          candidateProviders: ports.subscription?.candidateProviders,
+          collisions: ports.subscription?.collisions,
+        }),
+        new ForceExemptionStage(),
+      );
+    } else {
+      warnings.push('anthropic_quota is enabled but no quota snapshot is available; quota pricing is off');
+    }
+  }
+
+  // Not implemented yet: these parse, but must not silently look active.
+  const fleetFilters: FleetFilter[] = [];
+  if (config.pricing.soft_limit.enabled) {
+    warnings.push('pricing.soft_limit is enabled but not implemented yet; ignored');
+  }
+  if (config.tier_selection.mode === 'quality_cost') {
+    warnings.push('tier_selection.mode "quality_cost" is not implemented yet; using cheapest');
+  }
+  if (config.model_overrides.some((r) => (r.also_eligible?.length ?? 0) > 0)) {
+    warnings.push('model_overrides[].also_eligible is not implemented yet; ignored');
+  }
+
+  const turnEnvelopeContextFit =
+    config.pricing.soft_limit.enabled || config.tier_selection.mode === 'quality_cost';
+
+  const requestView =
+    pricingStages.length === 0 && fleetFilters.length === 0
+      ? null
+      : makeRequestView(pricingStages, fleetFilters, ports);
+
+  return Object.freeze({
+    pricingStages: Object.freeze(pricingStages),
+    fleetFilters: Object.freeze(fleetFilters),
+    turnEnvelopeContextFit,
+    requestView,
+    warnings: Object.freeze(warnings),
+  });
+}
+
+function makeRequestView(
+  stages: readonly PricingStage[],
+  filters: readonly FleetFilter[],
+  ports: RoutingFeaturePorts,
+): RequestViewFn {
+  const catalog = ports.catalog ?? (() => null);
+  let pipelineFor: { catalog: PriceCatalog | null; pipeline: PricingPipeline } | null = null;
+
+  return (fleet, request, now) => {
+    const current = catalog();
+    if (!pipelineFor || pipelineFor.catalog !== current) {
+      pipelineFor = {
+        catalog: current,
+        pipeline: createPricingPipeline(new CatalogBaseStage(current), stages, {
+          onDuplicateModelId: ports.onDuplicateModelId,
+        }),
+      };
+    }
+    const ctx: PriceContext = {
+      now,
+      estimatedInputTokens: estimatedInputTokens(request),
+      forceModelId: request.force_model_id,
+    };
+    const view = buildPricedRequestView(
+      fleet,
+      pipelineFor.pipeline,
+      ctx,
+      new CatalogPriceResolver(current),
+    );
+    if (filters.length === 0) return view;
+    let filtered = view.fleet;
+    for (const f of filters) filtered = f.filter(filtered, { request, now, quotes: view.quotes });
+    return { ...view, fleet: filtered };
+  };
+}
+
+/** The extension always sets the estimate; chars/4 is the same fallback it uses. */
+function estimatedInputTokens(request: RoutingRequest): number {
+  return request.estimated_input_tokens ?? Math.ceil(request.prompt_text.length / 4);
+}
