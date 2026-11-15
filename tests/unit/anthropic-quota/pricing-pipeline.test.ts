@@ -396,12 +396,23 @@ describe('projectPricedFleet + QuotedPriceResolver', () => {
 // ─── Invariant ──────────────────────────────────────────────────────────────
 
 describe('invariant: one producer, two channels agree', () => {
-  it('holds across random fleets, snapshots, catalogs, token counts and forces', () => {
+  const PACE_ON: QuotaMultiplierConfig = UserConfigSchema.parse({
+    anthropic_quota: { multiplier: { pace: { five_hour: { enabled: true }, seven_day: { enabled: true } } } },
+  }).anthropic_quota.multiplier;
+
+  it.each([
+    ['pace off', DEFAULT_QUOTA_MULTIPLIER_CONFIG],
+    ['pace on', PACE_ON],
+  ])('holds across random fleets, snapshots, catalogs, token counts and forces (%s)', (_label, multiplier) => {
     const rand = rng(0x5eed);
+    // resets from already-passed to 7d after fetch, so pace sees every elapsed share
+    const resetAt = () =>
+      rand() < 0.15 ? AGO_1H : new Date(Date.parse(AGO_1H) + rand() * 7 * 86_400_000).toISOString();
+    let pacedUp = 0;
     const providers = ['anthropic', 'anthropic-2', 'openrouter', 'deepseek'];
     const tiers = ['economical-cloud', 'frontier-cloud', 'zero-tier'] as const;
     const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rand() * xs.length)]!;
-    const maybeWin = () => (rand() < 0.2 ? null : win(rand() * 1.1, rand() < 0.15 ? AGO_1H : IN_1H, rand() < 0.08));
+    const maybeWin = () => (rand() < 0.2 ? null : win(rand() * 1.1, resetAt(), rand() < 0.08));
 
     for (let iter = 0; iter < 500; iter++) {
       const n = 1 + Math.floor(rand() * 10);
@@ -438,7 +449,7 @@ describe('invariant: one producer, two channels agree', () => {
 
       const view = buildPricedRequestView(
         fleet,
-        quotaPipeline(rand() < 0.15 ? null : snapshot(snapProviders), hints, { catalog }),
+        quotaPipeline(rand() < 0.15 ? null : snapshot(snapProviders), hints, { catalog, multiplier }),
         c,
         new CatalogPriceResolver(catalog),
       );
@@ -451,7 +462,12 @@ describe('invariant: one producer, two channels agree', () => {
         expect(r.cost_per_1m_tokens).toBeLessThanOrEqual(q.api_per_1m + 1e-12); // m ≤ 1
         if (q.excluded) expect(p.healthy).toBe(false);
         if (force === p.id) expect(q.excluded).toBe(false); // a force always wins
+        const d = q.adjustments.find((a) => a.reason_code === 'quota_multiplier')?.detail;
+        if (d && 'pace_y' in d && (d['pace_y'] as number) > 0) pacedUp++;
       }
     }
+    // not vacuous: with pace on, the pace term raised pressure in some quotes
+    if (multiplier.pace?.seven_day.enabled) expect(pacedUp).toBeGreaterThan(0);
+    else expect(pacedUp).toBe(0);
   });
 });
