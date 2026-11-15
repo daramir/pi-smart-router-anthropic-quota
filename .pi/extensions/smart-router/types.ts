@@ -17,10 +17,13 @@ import {
 import type {
   HydraMatcher,
   AdaptiveReasoningConfig,
+  InProcessQuotaHints,
+  LoadedUserConfig,
   ModelProfile,
   PlanningDelegateConfig,
   PriceCatalog,
   RoutingDecision,
+  RoutingFeatures,
   RoutingReasoningTelemetry,
   RoutingUsageActuals,
   StorePort,
@@ -122,6 +125,14 @@ export interface SmartRouterRuntime {
   readonly sessionRouting: Map<string, SessionRoutingSnapshot>;
   streamDeps: StreamDelegationDeps;
   hydraMatcher: HydraMatcher | undefined;
+  /** User config loaded at `session_start`; `null` when no valid config file exists. */
+  userConfig?: LoadedUserConfig['config'];
+  /** Config files that contributed, with their mtimes. */
+  userConfigSources?: LoadedUserConfig['sources'];
+  /** Opt-in routing features composed from `userConfig` at `session_start`. */
+  routingFeatures?: RoutingFeatures;
+  /** In-process quota lock hints, read by the quota pricing stage. */
+  quotaHints?: InProcessQuotaHints;
   setLmuStatus?: (modelId: string) => void;
   clearLmuStatus?: () => void;
   notifyDatasetEnabled?: (message: string) => void;

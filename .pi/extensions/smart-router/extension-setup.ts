@@ -1,6 +1,7 @@
 import {
   ModelRegistry,
   ModelRuntime,
+  getAgentDir,
   type ExtensionAPI,
 } from '@earendil-works/pi-coding-agent';
 
@@ -24,6 +25,7 @@ import {
   createOperatorAwareSessionPinner,
   initHydraMatcher,
 } from './fleet-bootstrap.js';
+import { createRoutingFeaturesBinding } from './routing-features.js';
 import { setupSessionHooks } from './session-lifecycle.js';
 import { createStreamSimple } from './stream-delegation.js';
 import type { SmartRouterRuntime } from './types.js';
@@ -182,10 +184,16 @@ export async function wireSmartRouterExtension(
   pi: ExtensionAPI,
   runtime: SmartRouterRuntime,
   datasetNotify: DatasetNotify,
+  deps: { readonly getAgentDir?: () => string } = {},
 ): Promise<void> {
   registerSmartRouterCommand(pi, runtime);
 
-  setupSessionHooks(pi, runtime, runtime.sessionPinner, datasetNotify);
+  const routingFeatures = createRoutingFeaturesBinding({
+    getAgentDir: deps.getAgentDir ?? getAgentDir,
+    events: pi.events,
+  });
+  runtime.quotaHints = routingFeatures.quotaHints;
+  setupSessionHooks(pi, runtime, runtime.sessionPinner, datasetNotify, routingFeatures);
 
   let registeredLimits: ModelLimits | undefined;
 

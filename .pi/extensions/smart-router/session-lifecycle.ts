@@ -12,6 +12,7 @@ import {
   rebuildFleet,
 } from './fleet-bootstrap.js';
 import { notifyPricingStalenessIfNeeded } from './pricing-lifecycle.js';
+import type { RoutingFeaturesBinding } from './routing-features.js';
 import type { FleetMode, SmartRouterRuntime } from './types.js';
 
 export const FLEET_MODE_ENTRY_TYPE = 'smart-router-fleet-mode' as const;
@@ -107,6 +108,7 @@ export function setupSessionHooks(
   runtime: SmartRouterRuntime,
   sessionPinner: SessionPinner,
   datasetNotify: { fn: ((message: string) => void) | undefined },
+  routingFeatures?: RoutingFeaturesBinding,
 ): void {
   let activeModel: { provider: string; id: string } | undefined;
 
@@ -158,11 +160,18 @@ export function setupSessionHooks(
     if (restoredMode) {
       runtime.fleetMode = restoredMode;
     }
+    // Before the rebuild, so the fleet is built against this session's config.
+    const featureWarnings = routingFeatures?.loadForSession(runtime, ctx) ?? [];
     await rebuildFleet(runtime, pi, ctx.cwd);
 
     notifyPricingStalenessIfNeeded(runtime, (message, level) => {
       ctx.ui.notify(message, level);
     });
+    if (ctx.hasUI) {
+      for (const warning of featureWarnings) {
+        ctx.ui.notify(`smart-router: ${warning}`, 'warning');
+      }
+    }
 
     wireLmuStatusHandlers(runtime, ctx, () => {
       const model = activeModel ?? ctx.model;
