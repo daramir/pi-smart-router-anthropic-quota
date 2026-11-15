@@ -32,7 +32,13 @@ const PERSONAL = {
   anthropic_quota: {
     enabled: true,
     poll: { min_interval_s: 300, assistant_turns: 5, user_turns: 3, await_on_prompt_ms: 1500, bootstrap_on_session_start: true, backoff_max_s: 3600 },
-    multiplier: { exponent: 7, floor: 0.1, steps: [0.1, 0.25, 0.5, 1], round: 'up', exclude_at: 0.95 },
+    multiplier: {
+      exponent: 7, floor: 0.1, steps: [0.1, 0.25, 0.5, 1], round: 'up', exclude_at: 0.95,
+      pace: {
+        five_hour: { enabled: true, gain: 1, tolerance: 0.2, min_elapsed: 0.1 },
+        seven_day: { enabled: true, gain: 1, tolerance: 0.2, min_elapsed: 1 / 7 },
+      },
+    },
     stale_after_s: null,
   },
   calibration_log: { enabled: true },
@@ -48,6 +54,10 @@ describe('UserConfigSchema', () => {
     expect(DEFAULT_USER_CONFIG.tier_selection.mode).toBe('cheapest');
     expect(DEFAULT_USER_CONFIG.model_overrides).toEqual([]);
     expect(DEFAULT_USER_CONFIG.calibration_log.enabled).toBe(false);
+    expect(DEFAULT_USER_CONFIG.anthropic_quota.multiplier.pace).toEqual({
+      five_hour: { enabled: false, gain: 1, tolerance: 0.2, min_elapsed: 0.1 },
+      seven_day: { enabled: false, gain: 1, tolerance: 0.2, min_elapsed: 1 / 7 },
+    });
   });
 
   it('a full personal config parses', () => {
@@ -77,6 +87,11 @@ describe('UserConfigSchema', () => {
     ['max_quota_multiplier 0', { model_overrides: [{ match: 'a/b', also_eligible: [{ tier: 'frontier-cloud', when: { max_quota_multiplier: 0 } }] }] }],
     ['poll int 0', { anthropic_quota: { poll: { user_turns: 0 } } }],
     ['await > 5000', { anthropic_quota: { poll: { await_on_prompt_ms: 6000 } } }],
+    ['pace gain < 0', { anthropic_quota: { multiplier: { pace: { seven_day: { gain: -1 } } } } }],
+    ['pace tolerance < 0', { anthropic_quota: { multiplier: { pace: { five_hour: { tolerance: -0.1 } } } } }],
+    ['pace min_elapsed 0', { anthropic_quota: { multiplier: { pace: { seven_day: { min_elapsed: 0 } } } } }],
+    ['pace min_elapsed > 1', { anthropic_quota: { multiplier: { pace: { five_hour: { min_elapsed: 1.5 } } } } }],
+    ['unknown pace window', { anthropic_quota: { multiplier: { pace: { opus: {} } } } }],
   ])('rejects %s', (_label, raw) => {
     expect(UserConfigSchema.safeParse(raw).success).toBe(false);
   });

@@ -21,10 +21,14 @@ import {
   type PricingStage,
 } from '../../../src/domain/pricing/pipeline/index.js';
 import { resolvePrice } from '../../../src/domain/pricing/price-resolution.js';
-import { DEFAULT_QUOTA_MULTIPLIER_CONFIG } from '../../../src/domain/pricing/quota-multiplier.js';
+import {
+  DEFAULT_QUOTA_MULTIPLIER_CONFIG,
+  type QuotaMultiplierConfig,
+} from '../../../src/domain/pricing/quota-multiplier.js';
 import { selectLowestCostModel } from '../../../src/domain/pinning/sub-route-policy.js';
 import type { ModelProfile, PriceCatalog } from '../../../src/domain/types/index.js';
 import type { QuotaSnapshot } from '../../../src/domain/types/quota-snapshot.js';
+import { UserConfigSchema } from '../../../src/domain/types/user-config.js';
 import {
   AGO_1H,
   DEEPSEEK,
@@ -57,11 +61,12 @@ function quotaPipeline(snap: QuotaSnapshot | null, hints: Record<string, Date> =
   stale_after_s?: number | null;
   collisions?: ReadonlyMap<string, readonly string[]>;
   catalog?: PriceCatalog | null;
+  multiplier?: QuotaMultiplierConfig;
 } = {}) {
   return createPricingPipeline(new CatalogBaseStage(extra.catalog ?? null), [
     new TieredRateStage(),
     new SubscriptionQuotaStage(quotaPort(snap, hints), {
-      multiplier: DEFAULT_QUOTA_MULTIPLIER_CONFIG,
+      multiplier: extra.multiplier ?? DEFAULT_QUOTA_MULTIPLIER_CONFIG,
       stale_after_s: extra.stale_after_s ?? null,
       collisions: extra.collisions,
     }),
@@ -242,6 +247,37 @@ describe('SubscriptionQuotaStage', () => {
     const p = quotaPipeline(snap);
     expect(quotaMultiplierOf(p.quote(OPUS_SUB, ctx()))).toBe(0.5);
     expect(quotaMultiplierOf(p.quote(SONNET_SUB, ctx()))).toBe(0.1);
+  });
+
+  describe('pace', () => {
+    const PACED = UserConfigSchema.parse({
+      anthropic_quota: { multiplier: { pace: { five_hour: { enabled: true }, seven_day: { enabled: true } } } },
+    }).anthropic_quota.multiplier;
+    // fetched AGO_1H (11:00); five_hour resets at 15:00 → 1h of 5h elapsed
+    const fast = (u: number) =>
+      snapshot({ anthropic: entry({ five_hour: win(u, '2026-11-14T15:00:00Z') }) });
+
+    it('fast 5h burn raises m; detail names the pacing window', () => {
+      const q = quotaPipeline(fast(0.49), {}, { multiplier: PACED }).quote(SONNET_SUB, ctx());
+      expect(quotaMultiplierOf(q)).toBe(1);
+      expect(q.adjustments.at(-1)!.detail).toEqual({
+        provider: 'anthropic', x: 0.49, m: 1, pace_window: 'five_hour', pace: 2.45, pace_y: 1,
+      });
+    });
+
+    it('exclusion stays on raw u: 80% at a fast pace → m = 1, not excluded', () => {
+      const q = quotaPipeline(fast(0.8), {}, { multiplier: PACED }).quote(SONNET_SUB, ctx());
+      expect(q.excluded).toBe(false);
+      expect(quotaMultiplierOf(q)).toBe(1);
+    });
+
+    it('pace config present but disabled → same quote and detail as no pace', () => {
+      const off = UserConfigSchema.parse({}).anthropic_quota.multiplier;
+      const a = quotaPipeline(fast(0.49), {}, { multiplier: off }).quote(SONNET_SUB, ctx());
+      const b = quotaPipeline(fast(0.49)).quote(SONNET_SUB, ctx());
+      expect(a).toEqual(b);
+      expect(a.adjustments.at(-1)!.detail).toEqual({ provider: 'anthropic', x: 0.49, m: 0.1 });
+    });
   });
 
   it('api_per_1m is never changed by the quota stage', () => {

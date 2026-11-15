@@ -107,6 +107,24 @@ export const QuotaPollConfigSchema = z
   })
   .strict();
 
+/** Pace settings per window kind. `seven_day` also covers family windows. */
+const paceWindowSchema = (minElapsed: number) =>
+  z
+    .object({
+      enabled: z.boolean().default(false),
+      gain: z.number().min(0).default(1),
+      tolerance: z.number().min(0).default(0.2),
+      min_elapsed: z.number().gt(0).lte(1).default(minElapsed),
+    })
+    .strict();
+
+export const QuotaPaceConfigSchema = z
+  .object({
+    five_hour: paceWindowSchema(0.1).prefault({}),
+    seven_day: paceWindowSchema(1 / 7).prefault({}),
+  })
+  .strict();
+
 export const QuotaMultiplierConfigSchema = z
   .object({
     exponent: z.number().gt(0).default(7),
@@ -114,6 +132,7 @@ export const QuotaMultiplierConfigSchema = z
     steps: z.array(Unit).min(1).default([0.1, 0.25, 0.5, 1]),
     round: z.literal('up').default('up'),
     exclude_at: Unit.default(0.95),
+    pace: QuotaPaceConfigSchema.prefault({}),
   })
   .strict()
   .superRefine((m, ctx) => {

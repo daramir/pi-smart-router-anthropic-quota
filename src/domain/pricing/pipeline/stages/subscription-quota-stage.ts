@@ -9,6 +9,9 @@
  * | x ≥ exclude_at                                         | excluded            | quota_excluded   |
  * | otherwise                                              | effective ×= m      | quota_multiplier |
  *
+ * With `multiplier.pace`, m also reflects how fast a window is filling;
+ * exclusion still compares RAW x with `exclude_at`.
+ *
  * `api_per_1m` is never changed. Stale data (`stale_after_s`) behaves as "no
  * data", except active lock hints still exclude.
  *
@@ -28,7 +31,9 @@ import {
   familyOf,
   quotaEntryHasData,
   quotaLocked,
+  quotaPace,
   quotaPressure,
+  type PaceReading,
   stepMultiplier,
   type QuotaMultiplierConfig,
 } from '../../quota-multiplier.js';
@@ -110,7 +115,12 @@ export class SubscriptionQuotaStage implements PricingStage {
     }
 
     let x = 0;
-    for (const e of usable) x = Math.max(x, quotaPressure(e.entry, family, now));
+    let pace: PaceReading | null = null;
+    for (const e of usable) {
+      x = Math.max(x, quotaPressure(e.entry, family, now));
+      const r = quotaPace(e.entry, family, now, this.opts.multiplier.pace);
+      if (r && (!pace || r.y > pace.y || (r.y === pace.y && r.pace > pace.pace))) pace = r;
+    }
 
     const detailBase = {
       provider: model.provider,
@@ -127,7 +137,10 @@ export class SubscriptionQuotaStage implements PricingStage {
       });
     }
 
-    const m = stepMultiplier(x, this.opts.multiplier);
+    const m = stepMultiplier(x, this.opts.multiplier, pace?.y ?? 0);
+    const paceDetail = pace
+      ? { pace_window: pace.window, pace: round6(pace.pace), pace_y: round6(pace.y) }
+      : {};
     return withAdjustment(
       quote,
       { effective_per_1m: quote.effective_per_1m * m },
@@ -136,7 +149,7 @@ export class SubscriptionQuotaStage implements PricingStage {
         kind: 'multiply',
         value: m,
         reason_code: 'quota_multiplier',
-        detail: { ...detailBase, m },
+        detail: { ...detailBase, m, ...paceDetail },
       },
     );
   }

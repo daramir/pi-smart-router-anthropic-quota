@@ -352,9 +352,13 @@ export {
   familyOf,
   quotaEntryHasData,
   quotaLocked,
+  quotaPace,
   quotaPressure,
   stepMultiplier,
+  type PaceReading,
   type QuotaMultiplierConfig,
+  type QuotaPaceConfig,
+  type QuotaPaceWindowConfig,
 } from './domain/pricing/quota-multiplier.js';
 export { fetchAnthropicUsage, type UsageResult } from './infrastructure/quota-feed/anthropic-usage-client.js';
 export { type CheckMode, type QuotaPollConfig } from './infrastructure/quota-feed/cadence.js';
