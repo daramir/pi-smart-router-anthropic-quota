@@ -1,18 +1,35 @@
 /**
  * `/anthropic-quota status` formatting. Pure.
  * Prints utilization, resets, x, m, status, ages, backoff, counters and the
- * earliest next fetch. Never prints tokens, uuids or emails.
+ * earliest next fetch, plus the pace term when pace is on. Never
+ * prints tokens, uuids or emails.
  */
 
 import {
   quotaEntryHasData,
   quotaLocked,
+  quotaPace,
   quotaPressure,
   stepMultiplier,
   type AnthropicQuotaUserConfig,
   type ProviderFeedStatus,
+  type PaceReading,
   type QuotaWindow,
 } from '../../../src/index.js';
+
+const WINDOW_LABEL: Record<PaceReading['window'], string> = {
+  five_hour: '5h',
+  seven_day: '7d',
+  opus: 'opus 7d',
+  sonnet: 'sonnet 7d',
+};
+
+/** ` · pace 7d 1.58 (+0.38)`; the surcharge only when the term is above 0. */
+function paceText(r: PaceReading | null): string {
+  if (!r) return '';
+  const extra = r.y > 0 ? ` (+${r.y.toFixed(2)})` : '';
+  return ` · pace ${WINDOW_LABEL[r.window]} ${r.pace.toFixed(2)}${extra}`;
+}
 
 export function formatDuration(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -49,7 +66,9 @@ function priceText(
   if (quotaLocked(e, family, now)) return 'locked → excluded';
   const x = quotaPressure(e, family, now);
   if (x >= cfg.multiplier.exclude_at) return `x=${x.toFixed(2)} → excluded (≥ ${cfg.multiplier.exclude_at})`;
-  return `x=${x.toFixed(2)} → m=${stepMultiplier(x, cfg.multiplier)}`;
+  const pace = quotaPace(e, family, now, cfg.multiplier.pace);
+  const m = stepMultiplier(x, cfg.multiplier, pace?.y ?? 0);
+  return `x=${x.toFixed(2)}${paceText(pace)} → m=${m}`;
 }
 
 export function formatProviderStatus(

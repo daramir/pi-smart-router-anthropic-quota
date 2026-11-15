@@ -171,6 +171,21 @@ describe('enabled', () => {
     expect(out).not.toContain('oat01');
   });
 
+  it('status shows the pace term when pace is on', async () => {
+    writeConfig({
+      version: 1,
+      anthropic_quota: { enabled: true, multiplier: { pace: { five_hour: { enabled: true }, seven_day: { enabled: true } } } },
+    });
+    const s = setup();
+    await s.fire('session_start', {}, s.ctx);
+    await s.state.active!.feed.drain();
+    s.clock.t += 2 * 60_000;
+    const out = await s.run('status');
+    // 46% of 5h with 3h50m left at fetch: pace 1.97, surcharge 0.77 → m = 1
+    expect(out).toContain('price: x=0.46 · pace 5h 1.97 (+0.77) → m=1');
+    expect(out).toContain('opus: x=0.85 · pace 5h 1.97 (+0.77) → m=1');
+  });
+
   it('turns: 3 user prompts after the floor → fetch awaited inside before_agent_start', async () => {
     const s = setup();
     await s.fire('session_start', {}, s.ctx);
