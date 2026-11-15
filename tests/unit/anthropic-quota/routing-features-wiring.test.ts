@@ -214,6 +214,26 @@ describe('routing features wiring at session_start', () => {
     expect(trusted.runtime.routingFeatures?.requestView).not.toBeNull();
   });
 
+  it('hands the request view and a UI notifier to the routing deps', async () => {
+    const s = setup();
+    await s.start();
+    expect(s.runtime.streamDeps.requestView).toBeNull();
+    s.runtime.streamDeps.notify?.('hello', 'info');
+    expect(s.notify).toHaveBeenCalledWith('hello', 'info');
+
+    globalConfig({ version: 1, pricing: { tiered_pricing: { enabled: true } } });
+    await s.start();
+    expect(s.runtime.streamDeps.requestView).toBe(s.runtime.routingFeatures?.requestView);
+    expect(s.runtime.streamDeps.requestView).not.toBeNull();
+  });
+
+  it('no UI: no notifier for the routing deps', async () => {
+    const s = setup();
+    (s.ctx as { hasUI: boolean }).hasUI = false;
+    await s.start();
+    expect(s.runtime.streamDeps.notify).toBeUndefined();
+  });
+
   it('a new session picks up an edited config', async () => {
     const s = setup();
     await s.start();

@@ -334,6 +334,7 @@ export {
   type RoutingFeatures,
 } from './composition/routing-features.js';
 export type { FleetFilter, FleetFilterContext } from './domain/routing/fleet-filters/fleet-filter.js';
+export { FORCE_HONORED_REASON } from './domain/pricing/pipeline/stages/force-exemption-stage.js';
 // Consumed by `.pi/extensions/anthropic-quota/` through this facade (SP-257).
 export {
   QUOTA_EVENTS,

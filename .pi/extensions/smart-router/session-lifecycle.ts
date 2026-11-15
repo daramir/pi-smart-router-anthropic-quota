@@ -171,6 +171,9 @@ export function setupSessionHooks(
       for (const warning of featureWarnings) {
         ctx.ui.notify(`smart-router: ${warning}`, 'warning');
       }
+      runtime.streamDeps.notify = (message, level) => ctx.ui.notify(message, level);
+    } else {
+      delete runtime.streamDeps.notify;
     }
 
     wireLmuStatusHandlers(runtime, ctx, () => {
@@ -215,6 +218,7 @@ export function setupSessionHooks(
     delete runtime.notifyDatasetEnabled;
     delete runtime.sessionCwd;
     delete runtime.streamDeps.ensureFleetFresh;
+    delete runtime.streamDeps.notify;
     datasetNotify.fn = undefined;
     ctx.ui.setStatus('smart-router-lmu', undefined);
 

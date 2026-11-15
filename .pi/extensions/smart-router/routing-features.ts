@@ -86,12 +86,14 @@ export function createRoutingFeaturesBinding(deps: RoutingFeaturesDeps): Routing
           quotaSnapshot,
           onDuplicateModelId,
         });
+        runtime.streamDeps.requestView = runtime.routingFeatures.requestView;
         return runtime.routingFeatures.warnings;
       } catch (error) {
         // Fail open to upstream routing; a config problem must not break the session.
         runtime.userConfig = null;
         runtime.userConfigSources = [];
         runtime.routingFeatures = composeRoutingFeatures(null);
+        runtime.streamDeps.requestView = null;
         log(`[smart-router] routing features disabled: ${error instanceof Error ? error.name : 'error'}`);
         return [];
       }

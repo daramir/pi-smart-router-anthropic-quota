@@ -20,9 +20,11 @@ import {
   isGeminiThoughtSignatureAssistantError,
   GEMINI_REPLAY_INCOMPATIBLE,
   shouldFailoverOnProviderError,
+  FORCE_HONORED_REASON,
 } from '../../../src/index.js';
 import type {
   ModelProfile,
+  RequestView,
   RoutingDecision,
   RoutingRequest,
   GeminiToolHistoryGuardResult,
@@ -323,6 +325,71 @@ function resolveHeadroomFallbackTarget(
   };
 }
 
+/** Force notices already shown, per router runtime, keyed by session and model. */
+const forceNoticesShown = new WeakMap<StreamDelegationDeps, Set<string>>();
+
+/**
+ * The priced view of the fleet for this request, or `null` for the upstream
+ * path: no routing feature is enabled, or building the view failed. A pricing
+ * problem never blocks a turn; it routes on catalog prices instead.
+ */
+function resolveRequestView(
+  deps: StreamDelegationDeps,
+  request: RoutingRequest,
+): RequestView | null {
+  if (!deps.requestView) {
+    return null;
+  }
+  try {
+    return deps.requestView(deps.fleet, request, new Date());
+  } catch (error) {
+    console.warn(
+      '[smart-router] priced fleet view failed, routing on catalog prices (fail open)',
+      error instanceof Error ? error.name : 'error',
+    );
+    return null;
+  }
+}
+
+/**
+ * A forced model that quota pricing would exclude is still used (an explicit
+ * choice wins). Say so once per session and model.
+ */
+function noticeForceExemption(
+  deps: StreamDelegationDeps,
+  view: RequestView,
+  request: RoutingRequest,
+): void {
+  const forced = request.force_model_id;
+  if (forced === undefined) {
+    return;
+  }
+  const honored = view.quotes
+    .get(forced)
+    ?.adjustments.some((adjustment) => adjustment.reason_code === FORCE_HONORED_REASON);
+  if (!honored) {
+    return;
+  }
+  let shown = forceNoticesShown.get(deps);
+  if (!shown) {
+    shown = new Set();
+    forceNoticesShown.set(deps, shown);
+  }
+  const key = `${request.session_id}\0${forced}`;
+  if (shown.has(key)) {
+    return;
+  }
+  shown.add(key);
+  console.warn(
+    '[smart-router] forced model is over its subscription quota, using it anyway',
+    JSON.stringify({ reason_code: FORCE_HONORED_REASON, model_id: forced }),
+  );
+  deps.notify?.(
+    `smart-router: ${forced} is over its subscription quota limit; using it because it was selected explicitly`,
+    'warning',
+  );
+}
+
 /**
  * Route a request and delegate to the selected provider with failover.
  * Kept as one module to preserve the atomic failover state machine (#33).
@@ -362,7 +429,13 @@ export async function routeAndDelegate(
       options,
       deps.lifecycleHookState,
     );
-    guardResult = resolveEffectiveFleet(deps.fleet, request, context.messages);
+    // Priced view: projected fleet (channel A) and its price resolver
+    // (channel B). Without one, routing runs exactly as upstream.
+    const view = resolveRequestView(deps, request);
+    if (view) {
+      noticeForceExemption(deps, view, request);
+    }
+    guardResult = resolveEffectiveFleet(view?.fleet ?? deps.fleet, request, context.messages);
     effectiveFleet = guardResult.effectiveFleet;
     assertRoutableFleetAfterGeminiToolHistoryGuard(guardResult);
     if (guardResult.excluded) {
@@ -378,7 +451,10 @@ export async function routeAndDelegate(
     capturePreRouteOutcomes(request, deps, priorSnapshot, hadPin);
     // Phase boundary: abort before HyDRA/dispatch (mid-ONNX cancel unsupported).
     throwIfAborted(options);
-    decision = await deps.router.dispatch.dispatch(request, { effectiveFleet });
+    decision = await deps.router.dispatch.dispatch(
+      request,
+      view ? { effectiveFleet, priceResolver: view.priceResolver } : { effectiveFleet },
+    );
   } catch (error) {
     // Do not treat abort as a routing failure — never failover on cancel.
     if (isAbortError(error, options)) {

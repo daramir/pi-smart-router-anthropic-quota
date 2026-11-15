@@ -23,6 +23,7 @@ import type {
   PlanningDelegateConfig,
   PriceCatalog,
   RoutingDecision,
+  RequestViewFn,
   RoutingFeatures,
   RoutingReasoningTelemetry,
   RoutingUsageActuals,
@@ -65,6 +66,13 @@ export interface StreamDelegationDeps {
   fleet: ModelProfile[];
   /** Cheap scope fingerprint check before each routed turn. */
   ensureFleetFresh?: () => Promise<void>;
+  /**
+   * Per-request priced view from the session's routing features. Unset or
+   * `null` → routing uses `fleet` and the catalog prices, unchanged.
+   */
+  requestView?: RequestViewFn | null;
+  /** Session UI notice; unset when there is no UI or no session. */
+  notify?: (message: string, level: 'info' | 'warning') => void;
   readonly executionLedger: ExecutionLedger;
   /**
    * Injectable stream override for tests; when unset, delegation resolves the
