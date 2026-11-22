@@ -16,21 +16,26 @@ import { join } from 'node:path';
 import {
   CompositeQuotaSnapshotPort,
   InProcessQuotaHints,
+  QUOTA_EVENTS,
   QUOTA_SNAPSHOT_FILE,
   SnapshotFileReader,
   bindQuotaReaderEvents,
   composeRoutingFeatures,
   loadUserConfig,
   type QuotaEventBus,
+  type QuotaFailurePolicy,
   type QuotaSnapshotPort,
 } from '../../../src/index.js';
 
-import type { SmartRouterRuntime } from './types.js';
+import type { QuotaFailureHandling, SmartRouterRuntime } from './types.js';
 
 export interface RoutingFeaturesDeps {
   readonly getAgentDir: () => string;
-  /** `pi.events`; when absent the reader still notices file changes by stat. */
-  readonly events?: QuotaEventBus | undefined;
+  /**
+   * `pi.events`; when absent the reader still notices file changes by stat,
+   * and lock hints stay in this process.
+   */
+  readonly events?: (QuotaEventBus & { emit?(channel: string, data: unknown): void }) | undefined;
   /** Diagnostics that are not user-facing; defaults to `console.warn`. */
   readonly log?: ((message: string) => void) | undefined;
 }
@@ -69,6 +74,21 @@ export function createRoutingFeaturesBinding(deps: RoutingFeaturesDeps): Routing
     log(`[smart-router] duplicate model id in fleet, pricing the first: ${modelId}`);
   };
 
+  // Process-wide, like the hints: one warning per provider.
+  const unshapedWarned = new Set<string>();
+  const quotaFailureHandling = (runtime: SmartRouterRuntime): QuotaFailureHandling | null => {
+    const policy = runtime.routingFeatures?.quotaFailure;
+    if (!policy) return null;
+    return createQuotaFailureHandling({
+      policy,
+      hints: quotaHints,
+      events: deps.events,
+      log,
+      notify: (message) => runtime.streamDeps.notify?.(message, 'warning'),
+      unshapedWarned,
+    });
+  };
+
   return {
     quotaSnapshot,
     quotaHints,
@@ -87,6 +107,7 @@ export function createRoutingFeaturesBinding(deps: RoutingFeaturesDeps): Routing
           onDuplicateModelId,
         });
         runtime.streamDeps.requestView = runtime.routingFeatures.requestView;
+        runtime.streamDeps.quotaFailure = quotaFailureHandling(runtime);
         return runtime.routingFeatures.warnings;
       } catch (error) {
         // Fail open to upstream routing; a config problem must not break the session.
@@ -94,9 +115,39 @@ export function createRoutingFeaturesBinding(deps: RoutingFeaturesDeps): Routing
         runtime.userConfigSources = [];
         runtime.routingFeatures = composeRoutingFeatures(null);
         runtime.streamDeps.requestView = null;
+        runtime.streamDeps.quotaFailure = null;
         log(`[smart-router] routing features disabled: ${error instanceof Error ? error.name : 'error'}`);
         return [];
       }
+    },
+  };
+}
+
+export interface QuotaFailureHandlingDeps {
+  readonly policy: QuotaFailurePolicy;
+  readonly hints: Pick<InProcessQuotaHints, 'set'>;
+  readonly events?: { emit?(channel: string, data: unknown): void } | undefined;
+  readonly log: (message: string) => void;
+  readonly notify: (message: string) => void;
+  /** Providers already warned about; share it to warn once per process. */
+  readonly unshapedWarned?: Set<string> | undefined;
+}
+
+/** The quota policy plus its side effects: in-process hint, feed event, one warning. */
+export function createQuotaFailureHandling(deps: QuotaFailureHandlingDeps): QuotaFailureHandling {
+  const warned = deps.unshapedWarned ?? new Set<string>();
+  return {
+    classify: (errorMessage, provider, now) => deps.policy.classify(errorMessage, provider, now),
+    lock: (provider, until) => deps.hints.set(provider, until),
+    announce: (provider, until) =>
+      deps.events?.emit?.(QUOTA_EVENTS.lockHint, { provider, until: until.toISOString() }),
+    unshaped: (provider) => {
+      if (warned.has(provider)) return;
+      warned.add(provider);
+      deps.log(`[smart-router] ${provider} was billed as extra usage and refused; skipping it this turn`);
+      deps.notify(
+        `smart-router: ${provider} is not covered by the subscription (out of extra usage); using another provider`,
+      );
     },
   };
 }

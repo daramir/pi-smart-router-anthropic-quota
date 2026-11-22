@@ -22,6 +22,7 @@ import type {
   ModelProfile,
   PlanningDelegateConfig,
   PriceCatalog,
+  QuotaFailurePolicy,
   RoutingDecision,
   RequestViewFn,
   RoutingFeatures,
@@ -60,6 +61,16 @@ export type DelegateStreamFn = (
   options?: SimpleStreamOptions,
 ) => AssistantMessageEventStream;
 
+/** The session's quota policy plus the side effects the failure branch needs. */
+export interface QuotaFailureHandling extends QuotaFailurePolicy {
+  /** Set the in-process lock hint; runs before the turn's failover. */
+  lock(provider: string, until: Date): void;
+  /** Tell the quota feed (`lock-hint` event); the router never writes the file. */
+  announce(provider: string, until: Date): void;
+  /** Warn (once per provider) that a provider is billed as extra usage. */
+  unshaped(provider: string): void;
+}
+
 export interface StreamDelegationDeps {
   router: RouterHandle;
   modelRegistry: ModelRegistry;
@@ -71,6 +82,11 @@ export interface StreamDelegationDeps {
    * `null` → routing uses `fleet` and the catalog prices, unchanged.
    */
   requestView?: RequestViewFn | null;
+  /**
+   * Quota errors on delegated calls; unset or `null` (quota pricing off) →
+   * failover follows upstream rules.
+   */
+  quotaFailure?: QuotaFailureHandling | null;
   /** Session UI notice; unset when there is no UI or no session. */
   notify?: (message: string, level: 'info' | 'warning') => void;
   readonly executionLedger: ExecutionLedger;

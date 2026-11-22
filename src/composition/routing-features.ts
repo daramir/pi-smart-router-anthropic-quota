@@ -28,6 +28,10 @@ import type { FleetFilter } from '../domain/routing/fleet-filters/fleet-filter.j
 import type { ModelProfile, PriceCatalog, RoutingRequest } from '../domain/types/index.js';
 import type { QuotaSnapshotPort } from '../domain/types/quota-snapshot.js';
 import type { UserConfig } from '../domain/types/user-config.js';
+import {
+  classifyQuotaError,
+  type QuotaErrorClass,
+} from '../infrastructure/delegation/quota-error.js';
 
 export interface RoutingFeaturePorts {
   /** Current price catalog; read on every request so cache refreshes apply. */
@@ -52,6 +56,11 @@ export type RequestViewFn = (
   now: Date,
 ) => RequestView;
 
+/** Classifies a failed delegated call; wired only with `anthropic_quota`. */
+export interface QuotaFailurePolicy {
+  classify(errorMessage: string | undefined, provider: string, now: Date): QuotaErrorClass | null;
+}
+
 export interface RoutingFeatures {
   /** Stages after the catalog base, in pipeline order; `[]` when pricing is off. */
   readonly pricingStages: readonly PricingStage[];
@@ -61,6 +70,8 @@ export interface RoutingFeatures {
   readonly turnEnvelopeContextFit: boolean;
   /** `null` when there are no pricing stages and no filters. */
   readonly requestView: RequestViewFn | null;
+  /** `null` when quota pricing is off: failover follows upstream rules. */
+  readonly quotaFailure: QuotaFailurePolicy | null;
   /** Config problems to show the user once (never contains secrets). */
   readonly warnings: readonly string[];
 }
@@ -70,6 +81,7 @@ const NONE: RoutingFeatures = Object.freeze({
   fleetFilters: Object.freeze([]) as readonly FleetFilter[],
   turnEnvelopeContextFit: false,
   requestView: null,
+  quotaFailure: null,
   warnings: Object.freeze([]) as readonly string[],
 });
 
@@ -81,9 +93,15 @@ export function composeRoutingFeatures(
   const warnings: string[] = [];
 
   const pricingStages: PricingStage[] = [];
+  let quotaFailure: QuotaFailurePolicy | null = null;
   if (config.pricing.tiered_pricing.enabled) pricingStages.push(new TieredRateStage());
   if (config.anthropic_quota.enabled) {
     if (ports.quotaSnapshot) {
+      quotaFailure = makeQuotaFailurePolicy(
+        ports.quotaSnapshot,
+        ports.subscription?.candidateProviders,
+        config.anthropic_quota.lock_default_s,
+      );
       pricingStages.push(
         new SubscriptionQuotaStage(ports.quotaSnapshot, {
           multiplier: config.anthropic_quota.multiplier,
@@ -123,8 +141,29 @@ export function composeRoutingFeatures(
     fleetFilters: Object.freeze(fleetFilters),
     turnEnvelopeContextFit,
     requestView,
+    quotaFailure,
     warnings: Object.freeze(warnings),
   });
+}
+
+/**
+ * Subscription detection mirrors `SubscriptionQuotaStage`: the snapshot's
+ * `subscription` flag when the provider has an entry, else the candidates.
+ */
+function makeQuotaFailurePolicy(
+  quotaSnapshot: QuotaSnapshotPort,
+  candidateProviders: readonly string[] | undefined,
+  lockDefaultS: number,
+): QuotaFailurePolicy {
+  const candidates = new Set(candidateProviders ?? ['anthropic']);
+  const isSubscriptionProvider = (provider: string): boolean => {
+    const entry = quotaSnapshot.current()?.snapshot?.providers[provider];
+    return entry ? entry.subscription : candidates.has(provider);
+  };
+  return {
+    classify: (errorMessage, provider, now) =>
+      classifyQuotaError(errorMessage, provider, { isSubscriptionProvider, now, lockDefaultS }),
+  };
 }
 
 function makeRequestView(

@@ -328,11 +328,18 @@ export {
 // ─── anthropic-quota (fork-only, additive) ──────────────────────────────────
 export {
   composeRoutingFeatures,
+  type QuotaFailurePolicy,
   type RequestView,
   type RequestViewFn,
   type RoutingFeaturePorts,
   type RoutingFeatures,
 } from './composition/routing-features.js';
+export {
+  classifyQuotaError,
+  parseAnthropicWireError,
+  type ClassifyQuotaErrorOptions,
+  type QuotaErrorClass,
+} from './infrastructure/delegation/quota-error.js';
 export type { FleetFilter, FleetFilterContext } from './domain/routing/fleet-filters/fleet-filter.js';
 export { FORCE_HONORED_REASON } from './domain/pricing/pipeline/stages/force-exemption-stage.js';
 // Consumed by `.pi/extensions/anthropic-quota/` through this facade (SP-257).

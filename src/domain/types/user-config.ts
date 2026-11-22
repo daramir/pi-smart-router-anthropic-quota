@@ -153,6 +153,8 @@ export const AnthropicQuotaConfigSchema = z
     poll: QuotaPollConfigSchema.prefault({}),
     multiplier: QuotaMultiplierConfigSchema.prefault({}),
     stale_after_s: PosInt.nullable().default(null),
+    /** Lock length after a quota error that carries no retry delay. */
+    lock_default_s: PosInt.default(300),
   })
   .strict();
 

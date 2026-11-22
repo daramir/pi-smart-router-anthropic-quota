@@ -24,6 +24,7 @@ import {
 } from '../../../src/index.js';
 import type {
   ModelProfile,
+  QuotaErrorClass,
   RequestView,
   RoutingDecision,
   RoutingRequest,
@@ -54,7 +55,7 @@ import {
   isPlanningDelegateActive,
   resolvePlanningDelegatePath,
 } from './planning-delegate.js';
-import type { StreamDelegationDeps } from './types.js';
+import type { QuotaFailureHandling, StreamDelegationDeps } from './types.js';
 import { isAbortError, throwIfAborted } from './utils.js';
 
 function isPipedResult(
@@ -170,6 +171,57 @@ function isZeroOutputLengthStop(message: AssistantMessage): boolean {
 }
 
 type DelegationProviderError = NonNullable<ReturnType<typeof resolveFailoverProviderError>>;
+
+/**
+ * Fail over off a provider whose subscription quota refused the call.
+ *
+ * Order matters: the lock hint is set before failover (so the next turn's
+ * view already excludes the provider and drops a pin on it), every model of
+ * the provider is excluded from this turn's failover, and the feed is told
+ * last. An extra-usage refusal is not a lock: no hint, one warning.
+ */
+function selectQuotaFailover(
+  deps: StreamDelegationDeps,
+  quota: QuotaFailureHandling,
+  quotaError: QuotaErrorClass,
+  decision: RoutingDecision,
+  targetModel: Model<Api>,
+  failedModelIds: string[],
+  effectiveFleet: readonly ModelProfile[],
+): { decision: RoutingDecision; model: Model<Api> } | undefined {
+  if (quotaError.kind === 'quota_locked') {
+    quota.lock(quotaError.provider, quotaError.until);
+  } else {
+    quota.unshaped(quotaError.provider);
+  }
+
+  for (const id of [
+    targetModel.id,
+    ...effectiveFleet.filter((p) => p.provider === quotaError.provider).map((p) => p.id),
+  ]) {
+    if (!failedModelIds.includes(id)) failedModelIds.push(id);
+  }
+  const failover = deps.router.dispatch.selectFailover(decision, failedModelIds, effectiveFleet);
+
+  if (quotaError.kind === 'quota_locked') {
+    quota.announce(quotaError.provider, quotaError.until);
+  }
+
+  const model = failover ? resolveTargetModel(deps, failover) : undefined;
+  if (!failover || !model || model.id === targetModel.id) {
+    return undefined;
+  }
+  console.warn(
+    '[smart-router] subscription quota error, failing over to another provider',
+    JSON.stringify({
+      quota_error: quotaError.kind,
+      provider: quotaError.provider,
+      failed_model_id: targetModel.id,
+      selected_model_id: model.id,
+    }),
+  );
+  return { decision: failover, model };
+}
 
 function isSameRequestCaused4xx(
   current: DelegationProviderError,
@@ -801,6 +853,38 @@ export async function routeAndDelegate(
       if (result.failed && result.finalMessage) {
         const providerError = resolveFailoverProviderError(result.finalMessage);
         const failedProfile = findFleetProfile(effectiveFleet, targetModel.id);
+        // Subscription quota errors leave the whole provider, before the
+        // request-caused check: another model on the same exhausted quota
+        // would fail the same way.
+        const quotaError = deps.quotaFailure?.classify(
+          result.finalMessage.errorMessage,
+          failedProfile?.provider ?? targetModel.provider,
+          new Date(),
+        );
+        if (quotaError && deps.quotaFailure) {
+          const alternate = selectQuotaFailover(
+            deps,
+            deps.quotaFailure,
+            quotaError,
+            decision,
+            targetModel,
+            failedModelIds,
+            effectiveFleet,
+          );
+          if (!alternate) {
+            commitPipedTerminal(result, { sanitizeErrors: true });
+            return;
+          }
+          pendingFailoverInfo = {
+            failedModelId: targetModel.id,
+            alternateModelId: alternate.model.id,
+            errorObj: providerError ?? { message: 'subscription quota error' },
+          };
+          decision = alternate.decision;
+          targetModel = alternate.model;
+          deps.onRoutingDecision?.(decision);
+          continue;
+        }
         if (providerError) {
           const currentTargetModelId = targetModel.id;
           if (
