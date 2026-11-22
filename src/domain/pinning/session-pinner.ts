@@ -933,7 +933,10 @@ export class SessionPinner {
       return null;
     }
 
-    const pinnedModel = fleet.find((m) => m.id === pin.pinned_model_id);
+    // An unhealthy pin is left to the default path, which drops it.
+    const pinnedModel = fleet.find(
+      (m) => m.id === pin.pinned_model_id && m.healthy !== false,
+    );
     if (!pinnedModel) {
       return null;
     }

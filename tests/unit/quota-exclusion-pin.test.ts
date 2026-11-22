@@ -329,12 +329,10 @@ describe('pinned model turns unhealthy: SessionPinner.lookupPin', () => {
       expect(routedModelIds(result)).not.toContain(PINNED);
     });
 
-    // Known gap: evaluateSubRouting looks the pinned model up without the
-    // health filter, so it sub-routes, reports the unhealthy profile as
-    // `pinnedModel` and leaves the pin in place.
-    it.fails('drops the unhealthy pin', () => {
+    it('drops the unhealthy pin', () => {
       const pinner = pinnerWithPin();
       const result = pinner.lookupPin(request, makeFleet({ pinnedHealthy: false }));
+      expect(result.action).toBe('no_pin');
       expectNotRoutedToPinned(result);
       expectPinDropped(pinner);
     });
