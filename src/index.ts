@@ -342,6 +342,17 @@ export {
 } from './infrastructure/delegation/quota-error.js';
 export type { FleetFilter, FleetFilterContext } from './domain/routing/fleet-filters/fleet-filter.js';
 export { FORCE_HONORED_REASON } from './domain/pricing/pipeline/stages/force-exemption-stage.js';
+export {
+  attributePinBreak,
+  isQuotaPinBreakReason,
+  QUOTA_PIN_BREAK_REASONS,
+  type QuotaPinBreakReason,
+} from './domain/pricing/pipeline/pin-break-attribution.js';
+export {
+  PINNED_MODEL_UNHEALTHY,
+  type PinBreak,
+} from './domain/pinning/session-pinner.js';
+export type { PinBreakReason } from './domain/types/index.js';
 // Consumed by `.pi/extensions/anthropic-quota/` through this facade (SP-257).
 export {
   QUOTA_EVENTS,

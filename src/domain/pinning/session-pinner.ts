@@ -18,6 +18,7 @@
 import type { PriceInput } from '../pricing/resolver/port.js';
 import type {
   ModelProfile,
+  PinBreakReason,
   PinReason,
   RoutingRequest,
   SaarConfig,
@@ -75,6 +76,16 @@ export const FORCE_REJECTED_NOT_IN_FLEET =
   'force_rejected_not_in_fleet' as const;
 export const FORCE_REJECTED_UNHEALTHY = 'force_rejected_unhealthy' as const;
 
+/** The pinned model is missing from the healthy fleet, so the pin was dropped. */
+export const PINNED_MODEL_UNHEALTHY = 'pinned_model_unhealthy' as const;
+
+/** A pin the pinner dropped during the last lookup for a session. */
+export interface PinBreak {
+  readonly reason: PinBreakReason;
+  /** The model the session was pinned to before the break. */
+  readonly modelId: string;
+}
+
 export interface PinLookupResult {
   readonly action: PinAction;
   readonly pinnedModel?: ModelProfile;
@@ -82,7 +93,7 @@ export interface PinLookupResult {
   readonly saarRouteModel?: ModelProfile;
   readonly saarReason?: PinSaarReason;
   readonly flipFlopReason?: PinFlipFlopReason;
-  readonly breakReason?: PinReason;
+  readonly breakReason?: PinBreakReason;
   /** SP-209 / #121: rejection reason code when force_model_id cannot be honored. */
   readonly forceRejectionReason?: string;
   /** SP-209 / #121: the force_model_id value that was rejected. */
@@ -342,6 +353,8 @@ export class SessionPinner {
   private readonly contextOverflowSafetyMargin: number;
   private lastFleet: readonly ModelProfile[] | undefined;
   private lastFlipFlopObservation: FlipFlopObservation | null = null;
+  /** Pin dropped by the latest lookup, per session, until taken. */
+  private readonly pinBreaks = new Map<string, PinBreak>();
 
   constructor(config?: SessionPinnerConfig) {
     this.toolResultSizeThreshold =
@@ -380,6 +393,7 @@ export class SessionPinner {
     fleet: readonly ModelProfile[],
   ): PinLookupResult {
     this.lastFleet = fleet;
+    this.pinBreaks.delete(request.session_id);
     this.observeShadowTier(request, fleet);
 
     const flipFlopPinned = this.flipFlopGuard.isTierPinned(request.session_id);
@@ -417,6 +431,9 @@ export class SessionPinner {
 
     const breakResult = this.evaluateBreakRules(request, pin, fleet);
     if (breakResult) {
+      if (breakResult.breakReason !== undefined) {
+        this.notePinBreak(request.session_id, breakResult.breakReason, pin);
+      }
       return breakResult;
     }
 
@@ -427,8 +444,7 @@ export class SessionPinner {
         (m) => m.id === pin.pinned_model_id && m.healthy !== false,
       );
       if (!pinnedModel) {
-        this.breakPin(request.session_id);
-        return { action: 'no_pin' };
+        return this.dropUnhealthyPin(request.session_id, pin);
       }
       return { action: 'use_pin', pinnedModel };
     }
@@ -454,11 +470,35 @@ export class SessionPinner {
     );
 
     if (!pinnedModel) {
-      this.breakPin(request.session_id);
-      return { action: 'no_pin' };
+      return this.dropUnhealthyPin(request.session_id, pin);
     }
 
     return { action: 'use_pin', pinnedModel };
+  }
+
+  /**
+   * The pin dropped by the latest `lookupPin` for this session, if any.
+   * Returns it once: a second call (or the next lookup) sees nothing.
+   */
+  takePinBreak(sessionId: string): PinBreak | null {
+    const pinBreak = this.pinBreaks.get(sessionId) ?? null;
+    this.pinBreaks.delete(sessionId);
+    return pinBreak;
+  }
+
+  private notePinBreak(
+    sessionId: string,
+    reason: PinBreakReason,
+    pin: SessionPin,
+  ): void {
+    this.pinBreaks.set(sessionId, { reason, modelId: pin.pinned_model_id });
+  }
+
+  /** The pinned model is not in the healthy fleet: drop the pin and say why. */
+  private dropUnhealthyPin(sessionId: string, pin: SessionPin): PinLookupResult {
+    this.breakPin(sessionId);
+    this.notePinBreak(sessionId, PINNED_MODEL_UNHEALTHY, pin);
+    return { action: 'no_pin', breakReason: PINNED_MODEL_UNHEALTHY };
   }
 
   /**
@@ -604,6 +644,10 @@ export class SessionPinner {
     }
 
     if (pin) {
+      if (!pinnedModel) {
+        // Moved off a pinned model that is not in the healthy fleet.
+        this.notePinBreak(sessionId, PINNED_MODEL_UNHEALTHY, pin);
+      }
       this.recordPin(sessionId, tierModel.id, pin.pin_reason);
     } else {
       this.recordPin(sessionId, tierModel.id, 'initial');

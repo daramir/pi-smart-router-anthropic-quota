@@ -20,6 +20,19 @@ export type PinReason =
   | 'cache_economics'
   | 'context_overflow';
 
+/**
+ * Why a session pin was dropped. Superset of `PinReason`, which is persisted
+ * (pins table CHECK, decision schema) and therefore not widened.
+ * `pinned_model_unhealthy`: the pinned model is missing from the healthy
+ * fleet. `quota_excluded` / `quota_locked`: the same, attributed to the
+ * subscription quota by the priced view (never produced by the pinner).
+ */
+export type PinBreakReason =
+  | PinReason
+  | 'pinned_model_unhealthy'
+  | 'quota_excluded'
+  | 'quota_locked';
+
 export type Tier = 'zero-tier' | 'economical-cloud' | 'frontier-cloud';
 
 /**

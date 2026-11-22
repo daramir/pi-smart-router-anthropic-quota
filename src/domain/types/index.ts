@@ -40,6 +40,7 @@ export type {
 } from './entities.js';
 
 export type {
+  PinBreakReason,
   PinReason,
   PriceSource,
   OutcomeSignalType,

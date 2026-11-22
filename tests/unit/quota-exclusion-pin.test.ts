@@ -15,6 +15,7 @@ import { RouterPipeline } from '../../src/domain/pipeline/router-pipeline.js';
 import { FlipFlopGuard } from '../../src/domain/pinning/flip-flop-guard.js';
 import {
   FORCE_REJECTED_UNHEALTHY,
+  PINNED_MODEL_UNHEALTHY,
   SessionPinner,
   type PinLookupResult,
 } from '../../src/domain/pinning/session-pinner.js';
@@ -110,9 +111,16 @@ function expectNotRoutedToPinned(result: PinLookupResult): void {
   }
 }
 
-/** The session is no longer pinned to the unhealthy model. */
-function expectPinDropped(pinner: SessionPinner): void {
+/**
+ * The session is no longer pinned to the unhealthy model, and (unless the
+ * user moved it) the pinner reports the drop once with the generic reason.
+ */
+function expectPinDropped(pinner: SessionPinner, opts: { reported?: boolean } = {}): void {
   expect(pinner.getPin(SESSION)?.pinned_model_id).not.toBe(PINNED);
+  expect(pinner.takePinBreak(SESSION)).toEqual(
+    (opts.reported ?? true) ? { reason: PINNED_MODEL_UNHEALTHY, modelId: PINNED } : null,
+  );
+  expect(pinner.takePinBreak(SESSION)).toBeNull();
 }
 
 function pinnerWithPin(
@@ -138,6 +146,7 @@ describe('pinned model turns unhealthy: SessionPinner.lookupPin', () => {
       const pinner = pinnerWithPin();
       const result = pinner.lookupPin(makeRequest(), makeFleet({ pinnedHealthy: false }));
       expect(result.action).toBe('no_pin');
+      expect(result.breakReason).toBe(PINNED_MODEL_UNHEALTHY);
       expectNotRoutedToPinned(result);
       expectPinDropped(pinner);
     });
@@ -393,7 +402,8 @@ describe('pinned model turns unhealthy: SessionPinner.lookupPin', () => {
       );
       expect(result.action).toBe('use_pin');
       expect(result.pinnedModel?.id).toBe('gpt-frontier');
-      expectPinDropped(pinner);
+      // The user moved the pin; the pinner did not drop it.
+      expectPinDropped(pinner, { reported: false });
     });
   });
 
@@ -424,6 +434,42 @@ describe('pinned model turns unhealthy: SessionPinner.lookupPin', () => {
       expectPinDropped(pinner);
       expect(await store.getSessionPin(SESSION)).toBeNull();
     });
+  });
+});
+
+// ─── Reporting a dropped pin ─────────────────────────────────────────────────
+
+describe('SessionPinner.takePinBreak', () => {
+  it('control: nothing is reported while the pin is used', () => {
+    const pinner = pinnerWithPin();
+    pinner.lookupPin(makeRequest(), makeFleet({ pinnedHealthy: true }));
+    expect(pinner.takePinBreak(SESSION)).toBeNull();
+  });
+
+  it('an untaken report is cleared by the next lookup of the session', () => {
+    const pinner = pinnerWithPin();
+    pinner.lookupPin(makeRequest(), makeFleet({ pinnedHealthy: false }));
+    pinner.lookupPin(makeRequest(), makeFleet({ pinnedHealthy: true }));
+    expect(pinner.takePinBreak(SESSION)).toBeNull();
+  });
+
+  it('reports are per session', () => {
+    const pinner = pinnerWithPin();
+    pinner.recordPin('other', PINNED, 'initial');
+    pinner.lookupPin(makeRequest(), makeFleet({ pinnedHealthy: false }));
+    pinner.lookupPin(makeRequest({ session_id: 'other' }), makeFleet({ pinnedHealthy: true }));
+    expect(pinner.takePinBreak('other')).toBeNull();
+    expect(pinner.takePinBreak(SESSION)?.reason).toBe(PINNED_MODEL_UNHEALTHY);
+  });
+
+  it('break rules report their own reason', () => {
+    const pinner = pinnerWithPin();
+    const result = pinner.lookupPin(
+      makeRequest({ compaction_flag: true }),
+      makeFleet({ pinnedHealthy: false }),
+    );
+    expect(result).toEqual({ action: 'break', breakReason: 'compaction' });
+    expect(pinner.takePinBreak(SESSION)).toEqual({ reason: 'compaction', modelId: PINNED });
   });
 });
 

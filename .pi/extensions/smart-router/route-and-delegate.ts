@@ -21,6 +21,8 @@ import {
   GEMINI_REPLAY_INCOMPATIBLE,
   shouldFailoverOnProviderError,
   FORCE_HONORED_REASON,
+  attributePinBreak,
+  isQuotaPinBreakReason,
 } from '../../../src/index.js';
 import type {
   ModelProfile,
@@ -377,8 +379,28 @@ function resolveHeadroomFallbackTarget(
   };
 }
 
-/** Force notices already shown, per router runtime, keyed by session and model. */
-const forceNoticesShown = new WeakMap<StreamDelegationDeps, Set<string>>();
+/** Notices already shown, per router runtime, keyed by kind, session and model. */
+const noticesShown = new WeakMap<StreamDelegationDeps, Set<string>>();
+
+/** True the first time a notice of this kind is due for the session and model. */
+function firstNotice(
+  deps: StreamDelegationDeps,
+  kind: string,
+  sessionId: string,
+  modelId: string,
+): boolean {
+  let shown = noticesShown.get(deps);
+  if (!shown) {
+    shown = new Set();
+    noticesShown.set(deps, shown);
+  }
+  const key = `${kind}\0${sessionId}\0${modelId}`;
+  if (shown.has(key)) {
+    return false;
+  }
+  shown.add(key);
+  return true;
+}
 
 /**
  * The priced view of the fleet for this request, or `null` for the upstream
@@ -419,19 +441,9 @@ function noticeForceExemption(
   const honored = view.quotes
     .get(forced)
     ?.adjustments.some((adjustment) => adjustment.reason_code === FORCE_HONORED_REASON);
-  if (!honored) {
+  if (!honored || !firstNotice(deps, 'force', request.session_id, forced)) {
     return;
   }
-  let shown = forceNoticesShown.get(deps);
-  if (!shown) {
-    shown = new Set();
-    forceNoticesShown.set(deps, shown);
-  }
-  const key = `${request.session_id}\0${forced}`;
-  if (shown.has(key)) {
-    return;
-  }
-  shown.add(key);
   console.warn(
     '[smart-router] forced model is over its subscription quota, using it anyway',
     JSON.stringify({ reason_code: FORCE_HONORED_REASON, model_id: forced }),
@@ -440,6 +452,40 @@ function noticeForceExemption(
     `smart-router: ${forced} is over its subscription quota limit; using it because it was selected explicitly`,
     'warning',
   );
+}
+
+/**
+ * Report a pin the router dropped on this turn. A pin dropped because its
+ * model is over its subscription quota (attributed from the view) is always
+ * logged, with one TUI notice per session and model; any other drop is
+ * logged only with routing logs on. The routing decision is not changed.
+ */
+function reportPinBreak(
+  deps: StreamDelegationDeps,
+  view: RequestView | null,
+  sessionId: string,
+): void {
+  const pinBreak = deps.sessionPinner?.takePinBreak(sessionId);
+  if (!pinBreak) {
+    return;
+  }
+  const reason = view
+    ? attributePinBreak(pinBreak.reason, view.quotes.get(pinBreak.modelId))
+    : pinBreak.reason;
+  const detail = JSON.stringify({ reason_code: reason, model_id: pinBreak.modelId });
+  if (!isQuotaPinBreakReason(reason)) {
+    if (isRoutingLogEnabled()) {
+      console.warn('[smart-router] session pin dropped', detail);
+    }
+    return;
+  }
+  console.warn('[smart-router] session pin dropped: model is over its subscription quota', detail);
+  if (firstNotice(deps, 'pin_break', sessionId, pinBreak.modelId)) {
+    deps.notify?.(
+      `smart-router: pin on ${pinBreak.modelId} dropped: over its subscription quota`,
+      'warning',
+    );
+  }
 }
 
 /**
@@ -468,6 +514,7 @@ export async function routeAndDelegate(
   let request: RoutingRequest;
   let effectiveFleet: readonly ModelProfile[] = deps.fleet;
   let guardResult: GeminiToolHistoryGuardResult | undefined;
+  let view: RequestView | null = null;
   const priorSnapshot =
     sessionId !== undefined ? deps.sessionRouting?.get(sessionId) : undefined;
   const hadPin =
@@ -483,7 +530,7 @@ export async function routeAndDelegate(
     );
     // Priced view: projected fleet (channel A) and its price resolver
     // (channel B). Without one, routing runs exactly as upstream.
-    const view = resolveRequestView(deps, request);
+    view = resolveRequestView(deps, request);
     if (view) {
       noticeForceExemption(deps, view, request);
     }
@@ -542,6 +589,7 @@ export async function routeAndDelegate(
     return;
   }
 
+  reportPinBreak(deps, view, request.session_id);
   deps.onRoutingDecision?.(decision);
   deps.datasetRecorder?.record(request, decision);
   updateSessionRoutingSnapshot(deps, sessionId, request, decision);
