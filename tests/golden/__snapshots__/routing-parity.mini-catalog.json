@@ -376,7 +376,7 @@
       "turn": "compaction#1",
       "turn_type": "main_loop",
       "estimated_input_tokens": 121000,
-      "selected_model_id": "claude-sonnet-5-5",
+      "selected_model_id": "anthropic/claude-sonnet-5.5",
       "tier": "frontier-cloud",
       "stage": "hydra_match",
       "reason_code": "hydra_embedding_match",

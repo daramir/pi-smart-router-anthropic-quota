@@ -124,11 +124,11 @@
       "turn": "main-loop-huge-context#0",
       "turn_type": "main_loop",
       "estimated_input_tokens": 231000,
-      "selected_model_id": "deepseek/deepseek-v4-flash",
+      "selected_model_id": "claude-haiku-5-5",
       "tier": "economical-cloud",
       "stage": "hydra_match",
       "reason_code": "hydra_embedding_match",
-      "estimated_cost_usd": 0.026796
+      "estimated_cost_usd": 0.0693
     }
   ],
   "long-transcript-chars": [
@@ -376,11 +376,11 @@
       "turn": "compaction#1",
       "turn_type": "main_loop",
       "estimated_input_tokens": 121000,
-      "selected_model_id": "deepseek/deepseek-v4-flash",
-      "tier": "economical-cloud",
+      "selected_model_id": "anthropic/claude-sonnet-5.5",
+      "tier": "frontier-cloud",
       "stage": "hydra_match",
       "reason_code": "hydra_embedding_match",
-      "estimated_cost_usd": 0.014036
+      "estimated_cost_usd": 0.726
     }
   ],
   "empty-transcript": [
