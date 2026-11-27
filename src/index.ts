@@ -335,7 +335,9 @@ export {
   type RoutingFeatures,
 } from './composition/routing-features.js';
 export {
+  classifyAuthError,
   classifyQuotaError,
+  type AuthErrorClass,
   parseAnthropicWireError,
   type ClassifyQuotaErrorOptions,
   type QuotaErrorClass,

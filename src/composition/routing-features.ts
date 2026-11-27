@@ -29,7 +29,9 @@ import type { ModelProfile, PriceCatalog, RoutingRequest } from '../domain/types
 import type { QuotaSnapshotPort } from '../domain/types/quota-snapshot.js';
 import type { UserConfig } from '../domain/types/user-config.js';
 import {
+  classifyAuthError,
   classifyQuotaError,
+  type AuthErrorClass,
   type QuotaErrorClass,
 } from '../infrastructure/delegation/quota-error.js';
 
@@ -59,6 +61,8 @@ export type RequestViewFn = (
 /** Classifies a failed delegated call; wired only with `anthropic_quota`. */
 export interface QuotaFailurePolicy {
   classify(errorMessage: string | undefined, provider: string, now: Date): QuotaErrorClass | null;
+  /** A thrown delegation error that is an expired login (any provider). */
+  classifyThrown(error: unknown, provider: string): AuthErrorClass | null;
 }
 
 export interface RoutingFeatures {
@@ -163,6 +167,7 @@ function makeQuotaFailurePolicy(
   return {
     classify: (errorMessage, provider, now) =>
       classifyQuotaError(errorMessage, provider, { isSubscriptionProvider, now, lockDefaultS }),
+    classifyThrown: classifyAuthError,
   };
 }
 

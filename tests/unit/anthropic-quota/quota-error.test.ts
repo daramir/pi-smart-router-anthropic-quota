@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  classifyAuthError,
   classifyQuotaError,
   parseAnthropicWireError,
 } from '../../../src/infrastructure/delegation/quota-error.js';
@@ -139,5 +140,50 @@ describe('composeRoutingFeatures: quotaFailure', () => {
     });
     const policy = composeRoutingFeatures(on, { quotaSnapshot: port }).quotaFailure!;
     expect(policy.classify(RATE_LIMIT_429, 'anthropic', NOW)).toMatchObject({ until: plus(60) });
+  });
+});
+
+// pi's thrown refresh failure, copied from pi-errors.log (stack trimmed).
+const REFRESH_EXPIRED =
+  'Anthropic token refresh request failed. url=https://platform.claude.com/v1/oauth/token; ' +
+  'details=Error: HTTP request failed. status=400; url=https://platform.claude.com/v1/oauth/token; ' +
+  'body={"error": "invalid_grant", "error_description": "Refresh token expired"}';
+
+describe('classifyAuthError', () => {
+  it('the refresh failure → auth_expired for the provider', () => {
+    expect(classifyAuthError(new Error(REFRESH_EXPIRED), 'anthropic')).toEqual({
+      kind: 'auth_expired',
+      provider: 'anthropic',
+    });
+  });
+
+  it('matches each wording on its own, from any provider', () => {
+    for (const text of ['invalid_grant', 'Refresh token expired', 'openai token refresh request failed']) {
+      expect(classifyAuthError(new Error(text), 'openrouter')?.kind).toBe('auth_expired');
+    }
+  });
+
+  it('a string thrown as is is read too', () => {
+    expect(classifyAuthError(REFRESH_EXPIRED, 'anthropic')?.kind).toBe('auth_expired');
+  });
+
+  it('other thrown errors → null', () => {
+    for (const error of [
+      new Error('socket hang up'),
+      new Error(RATE_LIMIT_429),
+      new Error(REVOKED_401),
+      new Error('No API key found for anthropic'),
+      { message: REFRESH_EXPIRED },
+      undefined,
+    ]) {
+      expect(classifyAuthError(error, 'anthropic')).toBeNull();
+    }
+  });
+
+  it('the composed policy exposes it as classifyThrown', () => {
+    const on = UserConfigSchema.parse({ version: 1, anthropic_quota: { enabled: true } });
+    const policy = composeRoutingFeatures(on, { quotaSnapshot: quotaPort(snapshot({ anthropic: entry() })) })
+      .quotaFailure!;
+    expect(policy.classifyThrown(new Error(REFRESH_EXPIRED), 'anthropic')?.kind).toBe('auth_expired');
   });
 });

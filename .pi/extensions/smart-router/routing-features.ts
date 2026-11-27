@@ -76,6 +76,7 @@ export function createRoutingFeaturesBinding(deps: RoutingFeaturesDeps): Routing
 
   // Process-wide, like the hints: one warning per provider.
   const unshapedWarned = new Set<string>();
+  const authWarned = new Set<string>();
   const quotaFailureHandling = (runtime: SmartRouterRuntime): QuotaFailureHandling | null => {
     const policy = runtime.routingFeatures?.quotaFailure;
     if (!policy) return null;
@@ -86,6 +87,7 @@ export function createRoutingFeaturesBinding(deps: RoutingFeaturesDeps): Routing
       log,
       notify: (message) => runtime.streamDeps.notify?.(message, 'warning'),
       unshapedWarned,
+      authWarned,
     });
   };
 
@@ -131,13 +133,24 @@ export interface QuotaFailureHandlingDeps {
   readonly notify: (message: string) => void;
   /** Providers already warned about; share it to warn once per process. */
   readonly unshapedWarned?: Set<string> | undefined;
+  /** Providers already warned about an expired login; share it likewise. */
+  readonly authWarned?: Set<string> | undefined;
 }
 
 /** The quota policy plus its side effects: in-process hint, feed event, one warning. */
 export function createQuotaFailureHandling(deps: QuotaFailureHandlingDeps): QuotaFailureHandling {
   const warned = deps.unshapedWarned ?? new Set<string>();
+  const authWarned = deps.authWarned ?? new Set<string>();
   return {
     classify: (errorMessage, provider, now) => deps.policy.classify(errorMessage, provider, now),
+    classifyThrown: (error, provider) => deps.policy.classifyThrown(error, provider),
+    // Not a quota state: no hint, no feed event (the feed has its own `unauthorized`).
+    authExpired: (provider) => {
+      if (authWarned.has(provider)) return;
+      authWarned.add(provider);
+      deps.log(`[smart-router] ${provider} login expired; run /login ${provider}. Skipping ${provider} meanwhile`);
+      deps.notify(`smart-router: ${provider} login expired; run /login ${provider}`);
+    },
     lock: (provider, until) => deps.hints.set(provider, until),
     announce: (provider, until) =>
       deps.events?.emit?.(QUOTA_EVENTS.lockHint, { provider, until: until.toISOString() }),

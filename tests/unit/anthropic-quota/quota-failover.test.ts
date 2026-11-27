@@ -63,12 +63,17 @@ function registryModel(p: ModelProfile): Model<Api> {
   };
 }
 
-function registry(): ModelRegistry {
+/** Credential lookup throws `throwing[model.id]`, as pi's login refresh does. */
+function registry(throwing: Record<string, Error> = {}): ModelRegistry {
   const models = FLEET.map(registryModel);
   return {
     find: (provider: string, id: string) => models.find((m) => m.provider === provider && m.id === id),
     getAvailable: () => models,
-    getApiKeyAndHeaders: async () => ({ ok: true as const, apiKey: 'k', headers: undefined, env: undefined }),
+    getApiKeyAndHeaders: async (model: Model<Api>) => {
+      const error = throwing[model.id];
+      if (error) throw error;
+      return { ok: true as const, apiKey: 'k', headers: undefined, env: undefined };
+    },
   } as unknown as ModelRegistry;
 }
 
@@ -135,6 +140,7 @@ interface Harness {
 
 function setup(opts: {
   failing: Record<string, string>;
+  throwing?: Record<string, Error>;
   quota: boolean;
   snapshotEntries?: Parameters<typeof snapshot>[0];
   pinner?: SessionPinner;
@@ -149,7 +155,7 @@ function setup(opts: {
 
   const deps: StreamDelegationDeps = {
     router,
-    modelRegistry: registry(),
+    modelRegistry: registry(opts.throwing),
     fleet: FLEET,
     executionLedger: new ExecutionLedger(),
     lifecycleHookState: new LifecycleHookState(),
@@ -175,6 +181,11 @@ function setup(opts: {
     });
     deps.quotaFailure = {
       classify: handling.classify,
+      classifyThrown: handling.classifyThrown,
+      authExpired: (p) => {
+        calls.push('authExpired');
+        handling.authExpired(p);
+      },
       lock: (p, u) => {
         calls.push('lock');
         handling.lock(p, u);
@@ -302,6 +313,75 @@ describe('routeAndDelegate: subscription quota errors', () => {
   });
 });
 
+// pi's refresh failure as thrown on a routed turn (pi-errors.log, F35).
+const REFRESH_EXPIRED = new Error(
+  'Anthropic token refresh request failed. url=https://platform.claude.com/v1/oauth/token; ' +
+    'details=Error: HTTP request failed. status=400; url=https://platform.claude.com/v1/oauth/token; ' +
+    'body={"error": "invalid_grant", "error_description": "Refresh token expired"}',
+);
+
+/** Model ids whose credentials were looked up, in order. */
+function credentialAttempts(h: Harness): string[] {
+  const spy = vi.mocked(h.deps.modelRegistry.getApiKeyAndHeaders);
+  return spy.mock.calls.map((c) => (c[0] as Model<Api>).id);
+}
+
+function spyCredentials(h: Harness): void {
+  vi.spyOn(h.deps.modelRegistry, 'getApiKeyAndHeaders');
+}
+
+describe('routeAndDelegate: expired login on a delegated call', () => {
+  it('fails over off the whole provider, with one notice across two turns', async () => {
+    const h = setup({ quota: true, failing: {}, throwing: { [SONNET_SUB.id]: REFRESH_EXPIRED } });
+    spyCredentials(h);
+    const result = await h.run();
+    expect(credentialAttempts(h)).toEqual([SONNET_SUB.id, DEEPSEEK.id]);
+    expect(delegatedIds(h)).toEqual([DEEPSEEK.id]);
+    expect(result.stopReason).toBe('stop');
+
+    await h.run();
+    expect(h.notify).toHaveBeenCalledOnce();
+    expect(h.notify.mock.calls[0]).toEqual(['smart-router: anthropic login expired; run /login anthropic', 'warning']);
+    expect(h.log).toHaveBeenCalledOnce();
+    expect(h.log.mock.calls[0]![0]).toContain('/login anthropic');
+  });
+
+  it('is not a quota state: no hint, no feed event, breaker accounting unchanged', async () => {
+    const h = setup({ quota: true, failing: {}, throwing: { [SONNET_SUB.id]: REFRESH_EXPIRED } });
+    const recordOutcome = vi.spyOn(h.router.dispatch, 'recordOutcome');
+    await h.run();
+    expect(h.calls).toEqual(['authExpired', 'selectFailover']);
+    expect(h.hints.active().size).toBe(0);
+    expect(h.emitted).toEqual([]);
+    expect(recordOutcome).toHaveBeenCalledWith(SONNET_SUB.id, { code: 'STREAM_DELEGATION_ERROR' });
+  });
+
+  it('a thrown non-auth error keeps upstream behaviour (only the failed model excluded)', async () => {
+    const h = setup({ quota: true, failing: {}, throwing: { [SONNET_SUB.id]: new Error('socket hang up') } });
+    spyCredentials(h);
+    await h.run();
+    expect(credentialAttempts(h)).toEqual([SONNET_SUB.id, OPUS_SUB.id]);
+    expect(h.calls).toEqual(['selectFailover']);
+    expect(h.notify).not.toHaveBeenCalled();
+  });
+
+  it('with no other provider left, the turn ends on the fail-open terminal, with the notice', async () => {
+    const h = setup({
+      quota: true,
+      failing: {},
+      throwing: { [SONNET_SUB.id]: REFRESH_EXPIRED, [DEEPSEEK.id]: new Error('socket hang up') },
+    });
+    spyCredentials(h);
+    // DeepSeek, the only model off the provider, then fails for another reason.
+    const result = await h.run();
+    expect(credentialAttempts(h)).toEqual([SONNET_SUB.id, DEEPSEEK.id]);
+    expect(result.stopReason).toBe('error');
+    expect(result.errorMessage).toContain('failover_exhausted');
+    expect(h.notify).toHaveBeenCalledOnce();
+    expect(h.notify.mock.calls[0]![0]).toContain('/login anthropic');
+  });
+});
+
 describe('routeAndDelegate: quota pricing off', () => {
   it('a 429 fails over exactly as upstream: same tier, same provider, no hint', async () => {
     const h = setup({ quota: false, failing: { [SONNET_SUB.id]: RATE_LIMIT_429 } });
@@ -309,6 +389,14 @@ describe('routeAndDelegate: quota pricing off', () => {
     expect(delegatedIds(h)).toEqual([SONNET_SUB.id, OPUS_SUB.id]);
     expect(h.hints.active().size).toBe(0);
     expect(h.emitted).toEqual([]);
+  });
+
+  it('an expired login fails over exactly as upstream: same provider, no notice', async () => {
+    const h = setup({ quota: false, failing: {}, throwing: { [SONNET_SUB.id]: REFRESH_EXPIRED } });
+    spyCredentials(h);
+    await h.run();
+    expect(credentialAttempts(h)).toEqual([SONNET_SUB.id, OPUS_SUB.id]);
+    expect(h.notify).not.toHaveBeenCalled();
   });
 
   it('the extra-usage 400 ends the turn, as upstream', async () => {

@@ -225,6 +225,35 @@ function selectQuotaFailover(
   return { decision: failover, model };
 }
 
+/**
+ * A delegated call threw because the provider's login can no longer be
+ * refreshed: every model of that provider would fail the same way. Exclude
+ * them all from this turn's failover and tell the user to log in again.
+ * Returns the provider, or `undefined` when the error is anything else.
+ */
+function excludeExpiredLoginProvider(
+  deps: StreamDelegationDeps,
+  error: unknown,
+  targetModel: Model<Api>,
+  failedModelIds: string[],
+  effectiveFleet: readonly ModelProfile[],
+): string | undefined {
+  const quota = deps.quotaFailure;
+  if (!quota) {
+    return undefined;
+  }
+  const provider = findFleetProfile(effectiveFleet, targetModel.id)?.provider ?? targetModel.provider;
+  const authError = quota.classifyThrown(error, provider);
+  if (!authError) {
+    return undefined;
+  }
+  for (const p of effectiveFleet) {
+    if (p.provider === authError.provider && !failedModelIds.includes(p.id)) failedModelIds.push(p.id);
+  }
+  quota.authExpired(authError.provider);
+  return authError.provider;
+}
+
 function isSameRequestCaused4xx(
   current: DelegationProviderError,
   previous: DelegationProviderError,
@@ -653,6 +682,8 @@ export async function routeAndDelegate(
   const estimatedInputTokens =
     request.estimated_input_tokens ?? request.prompt_text.length;
   let pendingFailoverInfo: FailoverNoticeInfo | undefined;
+  /** Providers whose login expired this turn; the safe default skips them too. */
+  const expiredLoginProviders = new Set<string>();
 
   while (true) {
     // Phase boundary: abort before each failover / delegation attempt.
@@ -1027,6 +1058,16 @@ export async function routeAndDelegate(
       if (!failedModelIds.includes(targetModel.id)) {
         failedModelIds.push(targetModel.id);
       }
+      const expiredProvider = excludeExpiredLoginProvider(
+        deps,
+        error,
+        targetModel,
+        failedModelIds,
+        effectiveFleet,
+      );
+      if (expiredProvider !== undefined) {
+        expiredLoginProviders.add(expiredProvider);
+      }
 
       const failover = deps.router.dispatch.selectFailover(
         decision,
@@ -1050,7 +1091,12 @@ export async function routeAndDelegate(
         continue;
       }
 
-      const fallbackModel = resolveFallbackModel(deps, effectiveFleet);
+      const fallbackModel = resolveFallbackModel(
+        deps,
+        expiredLoginProviders.size > 0
+          ? effectiveFleet.filter((p) => !expiredLoginProviders.has(p.provider))
+          : effectiveFleet,
+      );
       if (!fallbackModel || fallbackModel.id === targetModel.id) {
         // SP-226 fail-open: fleet/failover exhausted and no distinct safe
         // default — degrade instead of throwing to the host.

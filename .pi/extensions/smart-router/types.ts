@@ -69,6 +69,8 @@ export interface QuotaFailureHandling extends QuotaFailurePolicy {
   announce(provider: string, until: Date): void;
   /** Warn (once per provider) that a provider is billed as extra usage. */
   unshaped(provider: string): void;
+  /** Warn (once per provider) that its login expired, naming `/login <provider>`. */
+  authExpired(provider: string): void;
 }
 
 export interface StreamDelegationDeps {

@@ -75,6 +75,30 @@ export function parseAnthropicWireError(errorMessage: string): WireError | undef
   return { status, type, message, retryAfterS };
 }
 
+/** A provider login that can no longer be refreshed; the user must log in again. */
+export interface AuthErrorClass {
+  readonly kind: 'auth_expired';
+  readonly provider: string;
+}
+
+/**
+ * pi's credential refresh failing, as thrown from the delegated call before
+ * any request is made, for example (Anthropic OAuth):
+ *
+ *   Anthropic token refresh request failed. url=…/v1/oauth/token; details=Error: HTTP request
+ *   failed. status=400; … body={"error": "invalid_grant", "error_description": "Refresh token expired"}
+ */
+const AUTH_EXPIRED = /invalid_grant|refresh token expired|token refresh request failed/i;
+
+/**
+ * `auth_expired` when a thrown delegation error is a failed login refresh,
+ * for any provider, else `null`. Matches the error text only.
+ */
+export function classifyAuthError(error: unknown, provider: string): AuthErrorClass | null {
+  const text = error instanceof Error ? error.message : typeof error === 'string' ? error : undefined;
+  return text !== undefined && AUTH_EXPIRED.test(text) ? { kind: 'auth_expired', provider } : null;
+}
+
 /**
  * `quota_locked` for a 429 (or `rate_limit_error`) from a subscription
  * provider, `unshaped` for the extra-usage 400 from any provider, else `null`
