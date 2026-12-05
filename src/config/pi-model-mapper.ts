@@ -30,6 +30,7 @@ import { fileURLToPath } from 'node:url';
 
 import { z } from 'zod';
 
+import type { CostTier } from '../domain/pricing/pipeline/types.js';
 import type {
   ModelCapabilities,
   ModelLimits,
@@ -288,12 +289,22 @@ function withBenchmarkCapabilities(
   };
 }
 
+/** Pi registry `Model.cost.tiers` entry (SP-298). */
+export interface PiRegistryCostTier {
+  readonly inputTokensAbove: number;
+  readonly input: number;
+  readonly output: number;
+  readonly cacheRead: number;
+  readonly cacheWrite: number;
+}
+
 /** Pi registry `Model.cost` shape — per-1M-token USD rates (SP-298). */
 export interface PiRegistryCost {
   readonly input: number;
   readonly output: number;
   readonly cacheRead: number;
   readonly cacheWrite: number;
+  readonly tiers?: readonly PiRegistryCostTier[] | undefined;
 }
 
 export interface PiModelInput {
@@ -535,6 +546,27 @@ function deriveFallbackCostPer1M(cost: PiRegistryCost): number | undefined {
   return (input + output) / 2;
 }
 
+/**
+ * Pi registry `cost.tiers` → router `CostTier[]`.
+ * Skips tiers with non-positive `avg_per_1m` or negative `input_tokens_above`,
+ * mirroring `selectCostTier` in the TieredRateStage.
+ */
+function deriveCostTiers(cost: PiRegistryCost | undefined): readonly CostTier[] | undefined {
+  if (cost?.tiers === undefined || cost.tiers.length === 0) {
+    return undefined;
+  }
+  const result: CostTier[] = [];
+  for (const tier of cost.tiers) {
+    const avg = (tier.input + tier.output) / 2;
+    if (!(avg > 0) || !(tier.inputTokensAbove >= 0)) continue;
+    result.push({
+      input_tokens_above: tier.inputTokensAbove,
+      avg_per_1m: avg,
+    });
+  }
+  return result.length > 0 ? result : undefined;
+}
+
 function resolveFallbackCost(
   input: PiModelInput,
   defaults: ModelFamilyDefaults,
@@ -572,18 +604,22 @@ function buildProfile(
   const provider = input.provider.trim();
   const registryKey = `${normalizeProvider(provider)}/${input.id}`;
 
+  const costTiers = deriveCostTiers(input.cost);
+  const pricing: ModelProfile['pricing'] = {
+    registry_key: defaults.pricing.registry_key ?? registryKey,
+    fallback_cost_per_1m: resolveFallbackCost(input, defaults),
+    ...(costTiers !== undefined ? { cost_tiers: costTiers } : {}),
+    ...(defaults.pricing.quota_cost_per_1m !== undefined
+      ? { quota_cost_per_1m: defaults.pricing.quota_cost_per_1m }
+      : {}),
+  } as ModelProfile['pricing'];
+
   const profile: MappedModelProfile = {
     id: input.id,
     tier: defaults.tier,
     provider,
     capabilities: { ...defaults.capabilities },
-    pricing: {
-      registry_key: defaults.pricing.registry_key ?? registryKey,
-      fallback_cost_per_1m: resolveFallbackCost(input, defaults),
-      ...(defaults.pricing.quota_cost_per_1m !== undefined
-        ? { quota_cost_per_1m: defaults.pricing.quota_cost_per_1m }
-        : {}),
-    },
+    pricing,
     capability_source,
   };
 

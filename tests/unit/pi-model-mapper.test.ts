@@ -998,3 +998,104 @@ describe('ingested fleet floors smoke (SP-180)', () => {
     expect(resolveBenchmarkModelId('cursor/auto')).toBe('gpt-5.3-codex');
   });
 });
+
+describe('cost tiers carried through mapper', () => {
+  it('maps registry cost.tiers to pricing.cost_tiers', () => {
+    const profile = mapPiModelToProfile(
+      makeInput({
+        provider: 'anthropic',
+        id: 'claude-haiku-5-5',
+        cost: {
+          input: 0.1,
+          output: 0.5,
+          cacheRead: 0.01,
+          cacheWrite: 0.125,
+          tiers: [{ inputTokensAbove: 100_000, input: 0.3, output: 1.5, cacheRead: 0.03, cacheWrite: 0.375 }],
+        },
+      }),
+    );
+
+    // Cast to read the structural field (not yet in ModelPricing schema)
+    const pricing = profile.pricing as { cost_tiers?: { input_tokens_above: number; avg_per_1m: number }[] };
+    expect(pricing.cost_tiers).toHaveLength(1);
+    expect(pricing.cost_tiers![0]).toEqual({
+      input_tokens_above: 100_000,
+      avg_per_1m: 0.9, // (0.3 + 1.5) / 2
+    });
+  });
+
+  it('omits cost_tiers when registry has none', () => {
+    const profile = mapPiModelToProfile(
+      makeInput({
+        provider: 'anthropic',
+        id: 'claude-sonnet-5',
+        cost: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+      }),
+    );
+    const pricing = profile.pricing as { cost_tiers?: unknown };
+    expect(pricing.cost_tiers).toBeUndefined();
+  });
+
+  it('skips invalid tiers (zero or negative avg)', () => {
+    const profile = mapPiModelToProfile(
+      makeInput({
+        provider: 'anthropic',
+        id: 'claude-test',
+        cost: {
+          input: 1,
+          output: 1,
+          cacheRead: 0,
+          cacheWrite: 0,
+          tiers: [
+            { inputTokensAbove: 50_000, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+            { inputTokensAbove: 100_000, input: -3, output: 2, cacheRead: 0, cacheWrite: 0 },
+            { inputTokensAbove: 200_000, input: 3, output: 5, cacheRead: 0, cacheWrite: 0 },
+          ],
+        },
+      }),
+    );
+    const pricing = profile.pricing as { cost_tiers?: { input_tokens_above: number; avg_per_1m: number }[] };
+    expect(pricing.cost_tiers).toHaveLength(1);
+    expect(pricing.cost_tiers![0]).toEqual({
+      input_tokens_above: 200_000,
+      avg_per_1m: 4, // (3 + 5) / 2
+    });
+  });
+
+  it('skips negative inputTokensAbove', () => {
+    const profile = mapPiModelToProfile(
+      makeInput({
+        provider: 'anthropic',
+        id: 'claude-test',
+        cost: {
+          input: 1,
+          output: 1,
+          cacheRead: 0,
+          cacheWrite: 0,
+          tiers: [{ inputTokensAbove: -10_000, input: 2, output: 4, cacheRead: 0, cacheWrite: 0 }],
+        },
+      }),
+    );
+    const pricing = profile.pricing as { cost_tiers?: unknown };
+    expect(pricing.cost_tiers).toBeUndefined();
+  });
+
+  it('allows input_tokens_above === 0 (base-rate tier)', () => {
+    const profile = mapPiModelToProfile(
+      makeInput({
+        provider: 'anthropic',
+        id: 'claude-test',
+        cost: {
+          input: 1,
+          output: 1,
+          cacheRead: 0,
+          cacheWrite: 0,
+          tiers: [{ inputTokensAbove: 0, input: 2, output: 4, cacheRead: 0, cacheWrite: 0 }],
+        },
+      }),
+    );
+    const pricing = profile.pricing as { cost_tiers?: { input_tokens_above: number; avg_per_1m: number }[] };
+    expect(pricing.cost_tiers).toHaveLength(1);
+    expect(pricing.cost_tiers![0]).toEqual({ input_tokens_above: 0, avg_per_1m: 3 });
+  });
+});

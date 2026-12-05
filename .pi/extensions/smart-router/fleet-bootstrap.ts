@@ -128,6 +128,7 @@ function registryModelsToFleetInput(models: readonly Model<Api>[]) {
       output: model.cost.output,
       cacheRead: model.cost.cacheRead,
       cacheWrite: model.cost.cacheWrite,
+      ...(model.cost.tiers !== undefined ? { tiers: model.cost.tiers } : {}),
     },
     contextWindow: model.contextWindow,
     maxTokens: model.maxTokens,
