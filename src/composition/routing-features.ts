@@ -25,6 +25,7 @@ import { TieredRateStage } from '../domain/pricing/pipeline/stages/tiered-rate-s
 import type { PriceContext, PricingPipeline, PricingStage } from '../domain/pricing/pipeline/types.js';
 import { CatalogPriceResolver } from '../domain/pricing/resolver/catalog-price-resolver.js';
 import type { FleetFilter } from '../domain/routing/fleet-filters/fleet-filter.js';
+import { SoftLimitFilter } from '../domain/routing/fleet-filters/soft-limit-filter.js';
 import type { ModelProfile, PriceCatalog, RoutingRequest } from '../domain/types/index.js';
 import type { QuotaSnapshotPort } from '../domain/types/quota-snapshot.js';
 import type { UserConfig } from '../domain/types/user-config.js';
@@ -120,10 +121,14 @@ export function composeRoutingFeatures(
     }
   }
 
-  // Not implemented yet: these parse, but must not silently look active.
   const fleetFilters: FleetFilter[] = [];
   if (config.pricing.soft_limit.enabled) {
-    warnings.push('pricing.soft_limit is enabled but not implemented yet; ignored');
+    fleetFilters.push(
+      new SoftLimitFilter({
+        margin: config.pricing.soft_limit.margin,
+        fromPriceTiers: config.pricing.soft_limit.from_price_tiers,
+      }),
+    );
   }
   if (config.tier_selection.mode === 'quality_cost') {
     warnings.push('tier_selection.mode "quality_cost" is not implemented yet; using cheapest');

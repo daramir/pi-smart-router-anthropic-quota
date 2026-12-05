@@ -51,6 +51,28 @@ const model = (provider: string, id: string, input: number, output: number, cont
     maxTokens: 64_000,
   }) as PiModelInput;
 
+const modelWithTiers = (
+  provider: string,
+  id: string,
+  input: number,
+  output: number,
+  tiers: { inputTokensAbove: number; input: number; output: number }[],
+  contextWindow = 1_000_000,
+) =>
+  ({
+    provider,
+    id,
+    cost: {
+      input,
+      output,
+      cacheRead: 0,
+      cacheWrite: 0,
+      tiers: tiers.map((t) => ({ ...t, cacheRead: 0, cacheWrite: 0 })),
+    },
+    contextWindow,
+    maxTokens: 64_000,
+  }) as PiModelInput;
+
 // Prices per 1M (mean of input and output): Haiku 0.3, Sonnet 6, Opus 12,
 // DeepSeek flash 0.232, GPT-5.5 8.75. Subscription first, as pi lists it.
 const INPUT: readonly PiModelInput[] = [
@@ -169,7 +191,7 @@ interface Turn {
 }
 
 interface Session {
-  turn(messages: readonly Msg[], opts?: { force?: string }): Promise<Turn>;
+  turn(messages: readonly Msg[], opts?: { force?: string; estimated_input_tokens?: number }): Promise<Turn>;
   readonly pinner: SessionPinner;
   readonly sessionId: string;
 }
@@ -218,6 +240,7 @@ function session(
         ...built,
         request_id: `${sessionId}#${seq++}`,
         ...(opts.force ? { force_model_id: opts.force } : {}),
+        ...(opts.estimated_input_tokens !== undefined ? { estimated_input_tokens: opts.estimated_input_tokens } : {}),
       };
       // The routeAndDelegate order: view → Gemini guard on the view fleet → dispatch.
       const view = features.requestView?.(fleet, request, new Date()) ?? null;
@@ -418,5 +441,64 @@ describe('pace (both windows on)', () => {
     const entry = anthropic(win(0.1, 2 * HOUR), win(0.45, 5 * DAY));
     const t = await session(QUOTA_ON, mutableQuota(entry).port).turn(PLANNING);
     expect(multiplier(t, SONNET_SUB)).toBe(0.1);
+  });
+});
+
+describe('soft limit', () => {
+  const SOFT_LIMIT_ON = { version: 1, pricing: { soft_limit: { enabled: true } } };
+
+  /** Fleet where Haiku has a 100k price tier → derived soft limit 90k. */
+  const TIERED_FLEET = mapFleetFromRegistry(
+    INPUT.map((m) =>
+      m.id === HAIKU_SUB || m.id === 'anthropic/claude-haiku-5.5'
+        ? modelWithTiers(m.provider, m.id, 0.1, 0.5, [{ inputTokensAbove: 100_000, input: 0.3, output: 1.5 }])
+        : m,
+    ),
+  );
+
+  it('120k main_loop: Haiku is dropped because it exceeds 90k soft limit', async () => {
+    const t = await session(SOFT_LIMIT_ON, null, TIERED_FLEET).turn(PLANNING, {
+      estimated_input_tokens: 120_000,
+    });
+    expect(t.decision.selected_model_id).not.toBe(HAIKU_SUB);
+    expect(t.decision.selected_model_id).not.toBe('anthropic/claude-haiku-5.5');
+    // Sonnet is available and healthy → should win (frontier, no derived limit).
+    expect(t.decision.selected_model_id).toBe(SONNET_SUB);
+  });
+
+  it('120k with Haiku override (tier change): still dropped, override does not affect limit', async () => {
+    const withOverride = {
+      ...SOFT_LIMIT_ON,
+      model_overrides: [
+        {
+          match: 'anthropic/claude-haiku-5.5',
+          tier: 'frontier-cloud',
+        },
+      ],
+    };
+    const t = await session(withOverride, null, TIERED_FLEET).turn(PLANNING, {
+      estimated_input_tokens: 120_000,
+    });
+    // The openrouter Haiku is overridden to frontier, but its cost tier is still
+    // 100k → derived soft limit 90k. At 120k it still exceeds.
+    expect(t.decision.selected_model_id).not.toBe('anthropic/claude-haiku-5.5');
+  });
+
+  it('50k turn: Haiku passes the soft limit and can be selected', async () => {
+    const t = await session(SOFT_LIMIT_ON, null, TIERED_FLEET).turn(TOOL_RESULT, {
+      estimated_input_tokens: 50_000,
+    });
+    // tool_result turns select cheapest model; Haiku should be viable at 50k.
+    expect(t.view?.fleet.some((m) => m.id === HAIKU_SUB)).toBe(true);
+  });
+
+  it('Haiku kept as last resort when it is the only economical model', async () => {
+    const onlyHaiku = TIERED_FLEET.filter((m) => m.tier === 'economical-cloud' && m.id === HAIKU_SUB);
+    expect(onlyHaiku).toHaveLength(1);
+    const t = await session(SOFT_LIMIT_ON, null, onlyHaiku).turn(PLANNING, {
+      estimated_input_tokens: 120_000,
+    });
+    // Haiku exceeds 90k but is the only healthy economical model → last resort.
+    expect(t.decision.selected_model_id).toBe(HAIKU_SUB);
   });
 });

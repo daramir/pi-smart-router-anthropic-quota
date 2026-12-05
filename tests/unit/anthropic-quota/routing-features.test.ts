@@ -75,15 +75,23 @@ describe('composeRoutingFeatures', () => {
   it('features that are not implemented yet warn instead of looking active', () => {
     const f = composeRoutingFeatures(
       cfg({
-        pricing: { soft_limit: { enabled: true } },
         tier_selection: { mode: 'quality_cost' },
         model_overrides: [{ match: 'a/b', also_eligible: [{ tier: 'economical-cloud', when: { max_quota_multiplier: 0.25 } }] }],
       }),
     );
     expect(f.fleetFilters).toEqual([]);
     expect(f.requestView).toBeNull();
-    expect(f.warnings).toHaveLength(3);
+    expect(f.warnings).toHaveLength(2);
     for (const w of f.warnings) expect(w).toContain('not implemented yet');
+  });
+
+  it('soft limit enabled → SoftLimitFilter wired, requestView active', () => {
+    const f = composeRoutingFeatures(cfg({ pricing: { soft_limit: { enabled: true } } }));
+    expect(f.fleetFilters).toHaveLength(1);
+    expect(f.fleetFilters[0]!.id).toBe('soft-limit');
+    expect(f.requestView).not.toBeNull();
+    expect(f.warnings).toEqual([]);
+    expect(f.turnEnvelopeContextFit).toBe(true);
   });
 
   it.each([

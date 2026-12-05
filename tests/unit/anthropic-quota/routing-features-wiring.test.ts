@@ -178,17 +178,25 @@ describe('routing features wiring at session_start', () => {
   });
 
   it('shows each composition warning once per session_start', async () => {
-    globalConfig({ version: 1, pricing: { soft_limit: { enabled: true } } });
+    globalConfig({ version: 1, tier_selection: { mode: 'quality_cost' } });
     const s = setup();
     await s.start();
     const shown = s.warnings();
-    expect(shown).toEqual(['smart-router: pricing.soft_limit is enabled but not implemented yet; ignored']);
-    // Loader warnings (e.g. soft limit without tiered pricing) are the feed's to show.
-    expect(shown.some((w) => w.includes('without tiered_pricing'))).toBe(false);
+    expect(shown).toEqual(['smart-router: tier_selection.mode "quality_cost" is not implemented yet; using cheapest']);
 
     s.notify.mockClear();
     await s.start();
     expect(s.warnings()).toHaveLength(1);
+  });
+
+  it('soft limit enabled → no warning, filter wired', async () => {
+    globalConfig({ version: 1, pricing: { soft_limit: { enabled: true } } });
+    const s = setup();
+    await s.start();
+    // Loader warnings (soft limit without tiered pricing) are the feed's to show.
+    expect(s.warnings()).toEqual([]);
+    expect(s.runtime.routingFeatures?.fleetFilters).toHaveLength(1);
+    expect(s.runtime.routingFeatures?.fleetFilters[0]!.id).toBe('soft-limit');
   });
 
   it('no UI: warnings are not shown', async () => {
