@@ -21,6 +21,7 @@ import {
   GEMINI_REPLAY_INCOMPATIBLE,
   shouldFailoverOnProviderError,
   FORCE_HONORED_REASON,
+  NO_ALTERNATIVE_REASON,
   CatalogPriceResolver,
   TierSelector,
   attributePinBreak,
@@ -447,13 +448,14 @@ function firstNotice(
  */
 function resolveRequestView(
   deps: StreamDelegationDeps,
+  fleet: readonly ModelProfile[],
   request: RoutingRequest,
 ): RequestView | null {
   if (!deps.requestView) {
     return null;
   }
   try {
-    return deps.requestView(deps.fleet, request, new Date());
+    return deps.requestView(fleet, request, new Date());
   } catch (error) {
     console.warn(
       '[smart-router] priced fleet view failed, routing on catalog prices (fail open)',
@@ -488,6 +490,32 @@ function noticeForceExemption(
   );
   deps.notify?.(
     `smart-router: ${forced} is over its subscription quota limit; using it because it was selected explicitly`,
+    'warning',
+  );
+}
+
+/**
+ * Every model that could take the turn is over its quota, so the view lifted
+ * the exclusions. Say so once per session and model.
+ */
+function noticeNoAlternative(
+  deps: StreamDelegationDeps,
+  view: RequestView,
+  request: RoutingRequest,
+  selectedModelId: string,
+): void {
+  const lifted = view.quotes
+    .get(selectedModelId)
+    ?.adjustments.some((adjustment) => adjustment.reason_code === NO_ALTERNATIVE_REASON);
+  if (!lifted || !firstNotice(deps, 'no_alternative', request.session_id, selectedModelId)) {
+    return;
+  }
+  console.warn(
+    '[smart-router] no model outside the exhausted subscription quota, using it anyway',
+    JSON.stringify({ reason_code: NO_ALTERNATIVE_REASON, model_id: selectedModelId }),
+  );
+  deps.notify?.(
+    `smart-router: ${selectedModelId} is over its subscription quota limit; using it because no other model can take this turn`,
     'warning',
   );
 }
@@ -566,15 +594,17 @@ export async function routeAndDelegate(
       options,
       deps.lifecycleHookState,
     );
-    // Priced view: projected fleet (channel A) and its price resolver
-    // (channel B). Without one, routing runs exactly as upstream.
-    view = resolveRequestView(deps, request);
-    if (view) {
-      noticeForceExemption(deps, view, request);
-    }
-    guardResult = resolveEffectiveFleet(view?.fleet ?? deps.fleet, request, context.messages);
+    guardResult = resolveEffectiveFleet(deps.fleet, request, context.messages);
     effectiveFleet = guardResult.effectiveFleet;
     assertRoutableFleetAfterGeminiToolHistoryGuard(guardResult);
+    // Priced view: projected fleet (channel A) and its price resolver
+    // (channel B). Built on the guarded fleet, so it knows which alternatives
+    // are left. Without a view, routing runs exactly as upstream.
+    view = resolveRequestView(deps, effectiveFleet, request);
+    if (view) {
+      effectiveFleet = view.fleet;
+      noticeForceExemption(deps, view, request);
+    }
     if (guardResult.excluded) {
       console.warn(
         '[smart-router] gemini tool history guard applied',
@@ -628,6 +658,9 @@ export async function routeAndDelegate(
   }
 
   reportPinBreak(deps, view, request.session_id);
+  if (view) {
+    noticeNoAlternative(deps, view, request, decision.selected_model_id);
+  }
   deps.onRoutingDecision?.(decision);
   deps.datasetRecorder?.record(request, decision);
   updateSessionRoutingSnapshot(deps, sessionId, request, decision);

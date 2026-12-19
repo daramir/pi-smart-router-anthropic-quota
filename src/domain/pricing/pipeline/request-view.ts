@@ -1,7 +1,8 @@
 /**
  * Per-request priced view: ONE producer, TWO channels.
  *
- *   1. quotes   = pipeline.quoteFleet(fleet, ctx)            single producer
+ *   1. quotes   = pipeline.quoteFleet(fleet, ctx)            single producer,
+ *                 with exclusions lifted when nothing else can take the turn
  *   2. fleet    = projectPricedFleet(fleet, quotes)           channel A
  *   3. resolver = new QuotedPriceResolver(quotes, fallback)   channel B
  *
@@ -16,6 +17,7 @@
 import type { ModelProfile } from '../../types/index.js';
 import type { PriceResolverPort } from '../resolver/port.js';
 import { QuotedPriceResolver } from '../resolver/quoted-price-resolver.js';
+import { liftExclusionsWithoutAlternative } from './no-alternative.js';
 import { projectPricedFleet } from './project-priced-fleet.js';
 import type { PriceContext, PriceQuote, PricingPipeline } from './types.js';
 
@@ -30,8 +32,10 @@ export function buildPricedRequestView(
   pipeline: PricingPipeline,
   ctx: PriceContext,
   fallback: PriceResolverPort,
+  /** Whether a model could take this turn, quota aside; default: every model. */
+  canServe: (model: ModelProfile) => boolean = () => true,
 ): PricedRequestView {
-  const quotes = pipeline.quoteFleet(fleet, ctx);
+  const quotes = liftExclusionsWithoutAlternative(fleet, pipeline.quoteFleet(fleet, ctx), canServe);
   return {
     fleet: projectPricedFleet(fleet, quotes),
     priceResolver: new QuotedPriceResolver(quotes, fallback),

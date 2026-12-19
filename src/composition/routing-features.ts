@@ -7,7 +7,8 @@
  * and callers take the upstream routing path unchanged.
  *
  * Per routed request, `requestView` runs:
- *   1. quotes   = pipeline.quoteFleet(fleet, ctx)       single producer
+ *   1. quotes   = pipeline.quoteFleet(fleet, ctx)       single producer; quota
+ *                 exclusions are lifted when no other model can take the turn
  *   2. fleet    = projected profiles (effective prices, excluded → unhealthy)
  *   3. resolver = QuotedPriceResolver over the same quotes
  *   4. fleet    = fleetFilters applied in order to the projected fleet
@@ -24,6 +25,7 @@ import { SubscriptionQuotaStage } from '../domain/pricing/pipeline/stages/subscr
 import { TieredRateStage } from '../domain/pricing/pipeline/stages/tiered-rate-stage.js';
 import type { PriceContext, PricingPipeline, PricingStage } from '../domain/pricing/pipeline/types.js';
 import { CatalogPriceResolver } from '../domain/pricing/resolver/catalog-price-resolver.js';
+import { modelFitsContext, resolveSafetyMargin } from '../domain/routing/context-fit.js';
 import type { FleetFilter } from '../domain/routing/fleet-filters/fleet-filter.js';
 import { SoftLimitFilter } from '../domain/routing/fleet-filters/soft-limit-filter.js';
 import { RuleBasedTierEligibility } from '../domain/routing/selection/eligibility.js';
@@ -217,11 +219,15 @@ function makeRequestView(
       estimatedInputTokens: estimatedInputTokens(request),
       forceModelId: request.force_model_id,
     };
+    const margin = resolveSafetyMargin();
     const view = buildPricedRequestView(
       fleet,
       pipelineFor.pipeline,
       ctx,
       new CatalogPriceResolver(current),
+      // A local model is no alternative: it only takes turns it is suited for.
+      (model) =>
+        model.tier !== 'zero-tier' && modelFitsContext(model, ctx.estimatedInputTokens, margin),
     );
     if (filters.length === 0) return view;
     let filtered = view.fleet;

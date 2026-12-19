@@ -99,6 +99,10 @@ const SITES: Record<string, Record<string, string>> = {
     'const healthy = fleet.filter((m) => m.tier === tier && m.healthy !== false);':
       'keeps the last model of each native tier',
   },
+  'src/composition/routing-features.ts': {
+    "model.tier !== 'zero-tier' && modelFitsContext(model, ctx.estimatedInputTokens, margin),":
+      'local models only',
+  },
   'src/domain/routing/p-success-classifier.ts': {
     "record.tier === 'economical-cloud' || record.tier === 'zero-tier' ? 1 : 0,": 'training data labels',
   },

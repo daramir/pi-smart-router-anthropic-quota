@@ -346,6 +346,7 @@ export {
 } from './infrastructure/delegation/quota-error.js';
 export type { FleetFilter, FleetFilterContext } from './domain/routing/fleet-filters/fleet-filter.js';
 export { FORCE_HONORED_REASON } from './domain/pricing/pipeline/stages/force-exemption-stage.js';
+export { NO_ALTERNATIVE_REASON } from './domain/pricing/pipeline/no-alternative.js';
 export {
   attributePinBreak,
   isQuotaPinBreakReason,

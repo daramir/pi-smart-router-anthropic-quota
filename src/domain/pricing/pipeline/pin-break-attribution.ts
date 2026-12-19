@@ -9,6 +9,7 @@
  */
 
 import type { PinBreakReason } from '../../types/index.js';
+import { exclusionReasonOf } from './no-alternative.js';
 import type { PriceQuote } from './types.js';
 
 export const QUOTA_PIN_BREAK_REASONS = ['quota_excluded', 'quota_locked'] as const;
@@ -22,9 +23,7 @@ export function attributePinBreak(
   reason: PinBreakReason,
   droppedModelQuote: PriceQuote | undefined,
 ): PinBreakReason {
-  if (reason !== 'pinned_model_unhealthy' || !droppedModelQuote?.excluded) {
-    return reason;
-  }
-  const exclusion = [...droppedModelQuote.adjustments].reverse().find((a) => a.kind === 'exclude');
-  return exclusion && isQuotaPinBreakReason(exclusion.reason_code) ? exclusion.reason_code : reason;
+  if (reason !== 'pinned_model_unhealthy') return reason;
+  const exclusion = exclusionReasonOf(droppedModelQuote);
+  return exclusion !== undefined && isQuotaPinBreakReason(exclusion) ? exclusion : reason;
 }

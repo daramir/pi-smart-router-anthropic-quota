@@ -1,7 +1,7 @@
 /**
- * `routeAndDelegate` consumes the priced request view: the projected fleet
- * goes through the Gemini guard into dispatch and failover, and the view's
- * price resolver goes into dispatch. Without a view the call is exactly the
+ * `routeAndDelegate` consumes the priced request view: the fleet the Gemini
+ * guard leaves is priced, the projected fleet goes into dispatch and failover,
+ * and the view's price resolver goes into dispatch. Without a view the call is exactly the
  * upstream one.
  */
 import {
@@ -113,7 +113,12 @@ interface Harness {
 }
 
 function setup(
-  opts: { requestView?: RequestViewFn | null | undefined; selected?: RoutingDecision } = {},
+  opts: {
+    requestView?: RequestViewFn | null | undefined;
+    selected?: RoutingDecision;
+    fleet?: ModelProfile[];
+    messages?: Context['messages'];
+  } = {},
 ): Harness {
   const router = createRouterFromFleet(FLEET, { sessionPinner: new SessionPinner() });
   const dispatch = vi.fn(async () => opts.selected ?? decision(SONNET_SUB.id));
@@ -124,14 +129,16 @@ function setup(
   const deps: StreamDelegationDeps = {
     router,
     modelRegistry: registry(),
-    fleet: FLEET,
+    fleet: opts.fleet ?? FLEET,
     executionLedger: new ExecutionLedger(),
     lifecycleHookState: lifecycle,
     delegateStream: delegate,
     notify,
     ...(opts.requestView !== undefined ? { requestView: opts.requestView } : {}),
   };
-  const context: Context = { messages: [{ role: 'user', content: 'plan the refactor', timestamp: 1 }] };
+  const context: Context = {
+    messages: opts.messages ?? [{ role: 'user', content: 'plan the refactor', timestamp: 1 }],
+  };
   const run = async () => {
     const outer = createAssistantMessageEventStream();
     await routeAndDelegate(context, { sessionId: SESSION }, deps, outer);
@@ -234,6 +241,52 @@ describe('routeAndDelegate with a priced request view', () => {
     h.lifecycle.setForceModel(SESSION, SONNET_SUB.id);
     await h.run();
     expect(h.notify).toHaveBeenCalledTimes(1);
+  });
+
+  it('only exhausted models left: they stay usable, with one notice per session and model', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const h = setup({ requestView: quotaView(0.97), fleet: [HAIKU_SUB, SONNET_SUB] });
+    await h.run();
+    await h.run();
+    expect(dispatchOpts(h).effectiveFleet!.every((p) => p.healthy !== false)).toBe(true);
+    expect(h.notify).toHaveBeenCalledTimes(1);
+    expect(h.notify.mock.calls[0]![0]).toContain(`${SONNET_SUB.id} is over its subscription quota limit`);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('using it anyway'),
+      expect.stringContaining('quota_excluded_no_alternative'),
+    );
+  });
+
+  it('a model the Gemini guard removes is no alternative', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const gemini: ModelProfile = { ...SONNET_OR, id: 'gemini-3-pro', provider: 'google' };
+    const fleet = [SONNET_SUB, gemini];
+    const fresh = setup({ requestView: quotaView(0.97), fleet });
+    await fresh.run();
+    expect(dispatchOpts(fresh).effectiveFleet!.map((p) => p.healthy !== false)).toEqual([false, true]);
+
+    // Signed thinking plus tool calls from another provider: Gemini cannot replay it.
+    const signed = {
+      ...(await okStream(registryModel(SONNET_SUB)).result()),
+      content: [
+        { type: 'thinking', thinking: 'hm', thinkingSignature: 'sig' },
+        { type: 'toolCall', id: 'c1', name: 'read', arguments: {} },
+      ],
+      stopReason: 'toolUse',
+    } as AssistantMessage;
+    const guarded = setup({
+      requestView: quotaView(0.97),
+      fleet,
+      messages: [
+        { role: 'user', content: 'plan the refactor', timestamp: 1 },
+        signed,
+        { role: 'toolResult', toolCallId: 'c1', toolName: 'read', content: [], isError: false, timestamp: 2 },
+      ],
+    });
+    await guarded.run();
+    const left = dispatchOpts(guarded).effectiveFleet!;
+    expect(left.map((p) => p.id)).toEqual([SONNET_SUB.id]);
+    expect(left[0]!.healthy).not.toBe(false);
   });
 
   it('a forced model that is not excluded gets no notice', async () => {

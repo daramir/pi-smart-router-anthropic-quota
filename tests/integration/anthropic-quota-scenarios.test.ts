@@ -1,10 +1,9 @@
 /**
  * Quota-aware routing scenarios on the real router.
  *
- * Each turn runs the production path that `routeAndDelegate` takes: the
- * composed `requestView` prices the fleet, the Gemini guard runs on the view
- * fleet, and `dispatch` gets the guarded view fleet plus the view's price
- * resolver. The router is built the way the extension builds it
+ * Each turn runs the production path that `routeAndDelegate` takes: the Gemini
+ * guard runs on the fleet, the composed `requestView` prices what is left, and
+ * `dispatch` gets the view's fleet and price resolver. The router is built the way the extension builds it
  * (`createDispatchOptions` + `createRouterFromFleet`) over a controlled fleet
  * mapped from registry-shaped models by the real mapper.
  *
@@ -25,6 +24,7 @@ import { applyCatalogPricesToFleet } from '../../src/infrastructure/pricing/pric
 import { MemoryStore } from '../../src/infrastructure/persistence/memory-store.js';
 import {
   FORCE_HONORED_REASON,
+  NO_ALTERNATIVE_REASON,
   UserConfigSchema,
   applyModelOverrides,
   composeRoutingFeatures,
@@ -243,14 +243,14 @@ function session(
         ...(opts.force ? { force_model_id: opts.force } : {}),
         ...(opts.estimated_input_tokens !== undefined ? { estimated_input_tokens: opts.estimated_input_tokens } : {}),
       };
-      // The routeAndDelegate order: view → Gemini guard on the view fleet → dispatch.
-      const view = features.requestView?.(fleet, request, new Date()) ?? null;
-      const guarded = resolveEffectiveFleet(view?.fleet ?? fleet, request, transcript as never);
+      // The routeAndDelegate order: Gemini guard → view of the guarded fleet → dispatch.
+      const { effectiveFleet } = resolveEffectiveFleet(fleet, request, transcript as never);
+      const view = features.requestView?.(effectiveFleet, request, new Date()) ?? null;
       const decision = await router.dispatch.dispatch(
         request,
         view
-          ? { effectiveFleet: guarded.effectiveFleet, priceResolver: view.priceResolver }
-          : { effectiveFleet: guarded.effectiveFleet },
+          ? { effectiveFleet: view.fleet, priceResolver: view.priceResolver }
+          : { effectiveFleet },
       );
       return { decision, request, view };
     },
@@ -406,6 +406,59 @@ describe('force', () => {
     expect(sonnet?.adjustments.some((a) => a.reason_code === FORCE_HONORED_REASON)).toBe(true);
     // Only the forced model is exempt.
     expect(quote(t, OPUS_SUB)?.excluded).toBe(true);
+  });
+});
+
+describe('no model outside the exhausted quota', () => {
+  const SUB_ONLY = FLEET.filter((p) => p.provider === 'anthropic');
+  const lifted = (t: Turn) => quote(t, t.decision.selected_model_id)?.adjustments.at(-1)?.reason_code;
+
+  it.each([
+    ['nearly out (u5 = 0.97)', win(0.97, 2 * HOUR)],
+    ['locked', win(0.4, 2 * HOUR, true)],
+  ])('%s: routes as without quota pricing instead of failing the turn', async (_label, five_hour) => {
+    const s = session(QUOTA_ON, mutableQuota(anthropic(five_hour)).port, SUB_ONLY);
+    const plain = session(null, null, SUB_ONLY);
+    for (const messages of [PLANNING, TOOL_RESULT]) {
+      const t = await s.turn(messages);
+      expect(t.decision.selected_model_id).toBe((await plain.turn(messages)).decision.selected_model_id);
+      expect(lifted(t)).toBe(NO_ALTERNATIVE_REASON);
+    }
+  });
+
+  it('keeps the pin, so the prompt cache survives', async () => {
+    const q = mutableQuota(anthropic(win(0.46, 2 * HOUR)));
+    const s = session(QUOTA_ON, q.port, SUB_ONLY);
+    const first = await s.turn(PLANNING);
+    q.set(anthropic(win(0.96, 2 * HOUR)));
+    await s.turn([user('Looks good, go on')]);
+    expect(s.pinner.getPin(s.sessionId)?.pinned_model_id).toBe(first.decision.selected_model_id);
+  });
+
+  it('an alternative whose window is too small for the turn does not count', async () => {
+    const fleet = applyCatalogPricesToFleet(
+      mapFleetFromRegistry([
+        model('anthropic', SONNET_SUB, 2, 10),
+        model('openrouter', DEEPSEEK, 0.014, 0.45, 128_000),
+      ]),
+      null,
+    );
+    const at97 = mutableQuota(anthropic(win(0.97, 2 * HOUR))).port;
+    const small = await session(QUOTA_ON, at97, fleet).turn(PLANNING, { estimated_input_tokens: 50_000 });
+    expect(small.decision.selected_model_id).toBe(DEEPSEEK);
+    const big = await session(QUOTA_ON, at97, fleet).turn(PLANNING, { estimated_input_tokens: 300_000 });
+    expect(big.decision.selected_model_id).toBe(SONNET_SUB);
+  });
+
+  it('a family that is only nearly out goes before a locked one', async () => {
+    const q = mutableQuota({
+      ...anthropic(win(0.4, 2 * HOUR)),
+      families: { opus: win(0.96, 5 * DAY), sonnet: win(1, 5 * DAY, true) },
+    });
+    const fleet = SUB_ONLY.filter((p) => p.tier === 'frontier-cloud');
+    const t = await session(QUOTA_ON, q.port, fleet).turn(PLANNING);
+    expect(t.decision.selected_model_id).toBe(OPUS_SUB);
+    expect(quote(t, SONNET_SUB)?.excluded).toBe(true);
   });
 });
 
