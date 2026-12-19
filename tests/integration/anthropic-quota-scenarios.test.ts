@@ -21,10 +21,12 @@ import { buildRoutingRequest } from '../../.pi/extensions/smart-router/routing-c
 import { mapFleetFromRegistry, type PiModelInput } from '../../src/config/pi-model-mapper.js';
 import { HydraMatcher } from '../../src/domain/matching/hydra-matcher.js';
 import type { ModelProfile, RoutingDecision, RoutingRequest } from '../../src/domain/types/index.js';
+import { applyCatalogPricesToFleet } from '../../src/infrastructure/pricing/price-broker.js';
 import { MemoryStore } from '../../src/infrastructure/persistence/memory-store.js';
 import {
   FORCE_HONORED_REASON,
   UserConfigSchema,
+  applyModelOverrides,
   composeRoutingFeatures,
   createRouterFromFleet,
   resolveEffectiveFleet,
@@ -205,12 +207,15 @@ let sessionSeq = 0;
 function session(
   config: Record<string, unknown> | null,
   quota: { current(): QuotaView | null } | null = null,
-  fleet: readonly ModelProfile[] = FLEET,
+  mappedFleet: readonly ModelProfile[] = FLEET,
 ): Session {
+  const userConfig = config === null ? null : UserConfigSchema.parse(config);
+  const features = composeRoutingFeatures(userConfig, quota ? { quotaSnapshot: quota } : {});
+  const fleet = applyModelOverrides(mappedFleet, userConfig?.model_overrides ?? []);
   const store = new MemoryStore();
   const pinner = createOperatorAwareSessionPinner(store);
   const router = createRouterFromFleet([...fleet], {
-    ...createDispatchOptions(store, pinner, hydra),
+    ...createDispatchOptions(store, pinner, hydra, { routingFeatures: features }),
     systemInfoProvider: async () => ({
       totalMemoryGb: 32,
       arch: 'arm64',
@@ -222,10 +227,6 @@ function session(
       pingServices: async () => ({ lmStudio: OFFLINE, ollama: OFFLINE, anyModelReady: false, combinedLatencyMs: 0 }),
     },
   });
-  const features = composeRoutingFeatures(
-    config === null ? null : UserConfigSchema.parse(config),
-    quota ? { quotaSnapshot: quota } : {},
-  );
   const sessionId = `scenario-${++sessionSeq}`;
   const transcript: Msg[] = [];
   let seq = 0;
@@ -500,5 +501,77 @@ describe('soft limit', () => {
     });
     // Haiku exceeds 90k but is the only healthy economical model → last resort.
     expect(t.decision.selected_model_id).toBe(HAIKU_SUB);
+  });
+});
+
+describe('quality-cost selection with Sonnet as planner and implementer', () => {
+  /** Quota pricing without pace, so m depends on the usage alone. */
+  const SELECTION = {
+    version: 1,
+    anthropic_quota: { enabled: true },
+    tier_selection: { mode: 'quality_cost' },
+    model_overrides: [
+      { match: '**/claude-haiku-*', capabilities: { reasoning: 0.45, code_gen: 0.7, tool_use: 0.85 } },
+      { match: '**/claude-opus-*', capabilities: { reasoning: 0.97, code_gen: 0.95, tool_use: 0.95 } },
+      {
+        match: '**/claude-sonnet-*',
+        capabilities: { reasoning: 0.9, code_gen: 0.92, tool_use: 0.93 },
+        also_eligible: [{ tier: 'economical-cloud', when: { max_quota_multiplier: 0.25 } }],
+      },
+    ],
+  };
+  const at = (u5: number) => mutableQuota(anthropic(win(u5, 2 * HOUR)));
+
+  it.each([
+    // 5h usage, m, planner, implementer
+    [0.46, 0.1, OPUS_SUB, SONNET_SUB],
+    [0.8, 0.25, OPUS_SUB, SONNET_SUB],
+    [0.85, 0.5, SONNET_SUB, HAIKU_SUB],
+    [0.94, 1, SONNET_SUB, HAIKU_SUB],
+  ])('5h at %s (m = %s): plans on %s, implements on %s', async (u5, m, planner, implementer) => {
+    for (const fleet of [FLEET, OR_FIRST]) {
+      const plan = await session(SELECTION, at(u5).port, fleet).turn(PLANNING);
+      expect(multiplier(plan, SONNET_SUB)).toBe(m);
+      expect(plan.decision.selected_model_id).toBe(planner);
+      expect(plan.decision.tier).toBe('frontier-cloud');
+
+      const tool = await session(SELECTION, at(u5).port, fleet).turn(TOOL_RESULT);
+      expect(tool.decision.selected_model_id).toBe(implementer);
+      // The tier served, not Sonnet's own: failover and thinking level follow it.
+      expect(tool.decision.tier).toBe('economical-cloud');
+    }
+  });
+
+  it('subscription excluded: plans on the openrouter copy, implements on a pay-per-token model', async () => {
+    const plan = await session(SELECTION, at(0.97).port).turn(PLANNING);
+    expect(plan.decision.selected_model_id).toBe(SONNET_OR);
+    const tool = await session(SELECTION, at(0.97).port).turn(TOOL_RESULT);
+    expect([HAIKU_SUB, SONNET_SUB, OPUS_SUB]).not.toContain(tool.decision.selected_model_id);
+    expect(tool.decision.tier).toBe('economical-cloud');
+  });
+
+  it('a candidate whose context window is too small is skipped in the Turn Envelope', async () => {
+    // As discoverFleet does: pricing the fleet also resolves the context limits.
+    const withLimits = (models: readonly PiModelInput[]) =>
+      applyCatalogPricesToFleet(mapFleetFromRegistry([...models]), null);
+    const smallOpus = withLimits(
+      INPUT.map((m) => (m.id === OPUS_SUB ? { ...m, contextWindow: 200_000 } : m)),
+    );
+    const big = { estimated_input_tokens: 190_000 };
+    const t = await session(SELECTION, at(0.46).port, smallOpus).turn(PLANNING, big);
+    expect(t.decision.stage).toBe('turn_envelope');
+    expect(t.decision.selected_model_id).toBe(SONNET_SUB);
+    // Same turn on the full-size window: Opus.
+    const full = await session(SELECTION, at(0.46).port, withLimits(INPUT)).turn(PLANNING, big);
+    expect(full.decision.selected_model_id).toBe(OPUS_SUB);
+  });
+
+  it('without the also_eligible rule Sonnet never implements', async () => {
+    const native = {
+      ...SELECTION,
+      model_overrides: SELECTION.model_overrides.map(({ match, capabilities }) => ({ match, capabilities })),
+    };
+    const t = await session(native, at(0.46).port).turn(TOOL_RESULT);
+    expect(t.decision.selected_model_id).not.toBe(SONNET_SUB);
   });
 });

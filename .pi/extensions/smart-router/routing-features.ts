@@ -109,6 +109,7 @@ export function createRoutingFeaturesBinding(deps: RoutingFeaturesDeps): Routing
       runtime.userConfigSources = loaded.sources;
       runtime.routingFeatures = features;
       runtime.streamDeps.requestView = features.requestView;
+      runtime.streamDeps.tierSelectionPorts = features.tierSelectionPorts;
       runtime.streamDeps.quotaFailure = quotaFailureHandling(runtime);
       return { loader: loaded.warnings, features: features.warnings };
     } catch (error) {
@@ -123,6 +124,7 @@ export function createRoutingFeaturesBinding(deps: RoutingFeaturesDeps): Routing
     runtime.userConfigSources = [];
     runtime.routingFeatures = composeRoutingFeatures(null);
     runtime.streamDeps.requestView = null;
+    runtime.streamDeps.tierSelectionPorts = {};
     runtime.streamDeps.quotaFailure = null;
     log(`[smart-router] routing features disabled: ${error instanceof Error ? error.name : 'error'}`);
   };

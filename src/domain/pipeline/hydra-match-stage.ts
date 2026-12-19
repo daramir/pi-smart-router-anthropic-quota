@@ -29,6 +29,7 @@ import {
   constrainFleetToTierHint,
   estimateCheapToolUseRequirement,
   redactPromptFromError,
+  tierSelectorFor,
   withEstimatedCost,
 } from './stage-helpers.js';
 
@@ -47,8 +48,9 @@ export function createHydraMatchStage(): PipelineStage {
         return { decided: false, stage: 'hydra_match' };
       }
 
+      const selector = tierSelectorFor(context);
       const fleetForMatch = context.tierHint
-        ? constrainFleetToTierHint(context.fleet, context.tierHint)
+        ? constrainFleetToTierHint(context.fleet, context.tierHint, selector)
         : context.fleet;
 
       let result: MatchResult;
@@ -119,7 +121,12 @@ export function createHydraMatchStage(): PipelineStage {
 
       context.routePath = 'neural';
       context.routePathConfidence = Math.min(1, Math.max(0, result.selected.score));
-      recordLearnedRoute(context, selectedModel.tier);
+      // The tier served: an also-eligible model has another native tier.
+      const servedTier =
+        context.tierHint && selector.isEligible(selectedModel, context.tierHint)
+          ? context.tierHint
+          : selectedModel.tier;
+      recordLearnedRoute(context, servedTier);
 
       return {
         decided: true,
@@ -130,7 +137,7 @@ export function createHydraMatchStage(): PipelineStage {
           {
             request_id: request.request_id,
             selected_model_id: selectedModel.id,
-            tier: selectedModel.tier,
+            tier: servedTier,
             stage: 'hydra_match',
             reason_code: 'hydra_embedding_match',
             candidates: result.candidates,

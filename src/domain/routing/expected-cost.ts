@@ -26,7 +26,7 @@ import {
   evaluateCacheEconomics,
   type CacheEconomicsConfig,
 } from '../pinning/cache-economics.js';
-import { selectLowestCostModel } from '../pinning/sub-route-policy.js';
+import { UPSTREAM_TIER_SELECTOR, type TierSelector } from './selection/tier-selector.js';
 import type { RoutingTelemetry } from '../types/index.js';
 
 /** Frontier-tier success probability when evaluating escalation terminal cost. */
@@ -273,6 +273,8 @@ export interface SelectTierByExpectedCostInput {
   readonly heatBias?: ExpectedCostHeatBias;
   /** Rolling actual/estimate calibration prior (SP-242, #164); cold → catalog. */
   readonly costCalibration?: CostCalibrationPrior | null;
+  /** Picks each tier's representative; omitted → its cheapest model. */
+  readonly tierSelector?: TierSelector;
 }
 
 export interface SelectTierByExpectedCostResult {
@@ -307,13 +309,6 @@ function mapVirtualCostV2Breakdown(
   };
 }
 
-function resolveCheapestModelForTier(
-  fleet: readonly ModelProfile[],
-  tier: Tier,
-): ModelProfile | undefined {
-  return selectLowestCostModel(fleet.filter((model) => model.tier === tier));
-}
-
 /**
  * Resolve representative per-1M cost for a tier using subscription-aware pricing (SP-096).
  */
@@ -321,8 +316,9 @@ export function resolveTierCostPer1M(
   tier: Tier,
   fleet: readonly ModelProfile[],
   priceCatalog: PriceInput,
+  selector: TierSelector = UPSTREAM_TIER_SELECTOR,
 ): number {
-  const model = resolveCheapestModelForTier(fleet, tier);
+  const model = selector.pick(fleet, tier);
   if (!model) {
     return 0;
   }
@@ -340,6 +336,8 @@ export interface ResolveTierVirtualCostInput {
   readonly pinnedModel?: ModelProfile;
   /** Rolling actual/estimate calibration prior (SP-242, #164); cold → catalog. */
   readonly costCalibration?: CostCalibrationPrior | null;
+  /** Picks the tier's representative; omitted → its cheapest model. */
+  readonly tierSelector?: TierSelector;
 }
 
 /**
@@ -360,10 +358,12 @@ export function resolveTierVirtualCost(
   /** Applied calibration ratio (SP-242); 1 = catalog estimate untouched. */
   readonly calibrationRatio: number;
 } {
+  const selector = input.tierSelector ?? UPSTREAM_TIER_SELECTOR;
   const baseCostPer1M = resolveTierCostPer1M(
     input.tier,
     input.fleet,
     input.priceCatalog,
+    selector,
   );
   const pinActive =
     input.sessionPin !== undefined &&
@@ -372,7 +372,7 @@ export function resolveTierVirtualCost(
   const warmPrefixTokens =
     pinActive && input.estTokens > 0 ? input.estTokens : 0;
 
-  const representative = resolveCheapestModelForTier(input.fleet, input.tier);
+  const representative = selector.pick(input.fleet, input.tier);
   const calibrationRatio =
     baseCostPer1M > 0
       ? resolveCostCalibrationRatio(input.costCalibration, {
@@ -595,13 +595,6 @@ function hasSignificantPriceDelta(
   return frontierCostPer1M - economicalCostPer1M >= MIN_PRICE_DELTA_PER_1M;
 }
 
-function pickCheaperTierModel(
-  fleet: readonly ModelProfile[],
-  tier: Tier,
-): ModelProfile | undefined {
-  return resolveCheapestModelForTier(fleet, tier);
-}
-
 function shouldKeepPinnedTier(
   input: SelectTierByExpectedCostInput,
   selectedTier: Tier,
@@ -612,7 +605,8 @@ function shouldKeepPinnedTier(
     return false;
   }
 
-  const candidate = pickCheaperTierModel(input.fleet, selectedTier);
+  const selector = input.tierSelector ?? UPSTREAM_TIER_SELECTOR;
+  const candidate = selector.pick(input.fleet, selectedTier);
   if (!candidate || candidate.id === pinnedModel.id) {
     return false;
   }
@@ -665,6 +659,7 @@ export function selectTierByExpectedCost(
     ...(input.costCalibration != null
       ? { costCalibration: input.costCalibration }
       : {}),
+    ...(input.tierSelector !== undefined ? { tierSelector: input.tierSelector } : {}),
   };
 
   const frontierResolved = resolveTierVirtualCost({

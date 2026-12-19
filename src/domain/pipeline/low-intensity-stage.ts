@@ -42,7 +42,7 @@ import {
 } from '../routing/flash-class.js';
 import type { Tier } from '../types/index.js';
 import { DEFAULT_TYPED_JUDGMENT_CONFIG } from '../types/schemas.js';
-import { isPinOnlyFallbackActive } from './stage-helpers.js';
+import { isPinOnlyFallbackActive, tierSelectorFor } from './stage-helpers.js';
 import type { PipelineStage, RoutingContext } from './pipeline-stage.js';
 import type { StageResult } from './router-pipeline.js';
 
@@ -243,6 +243,7 @@ function selectExpectedCostTierHint(
     pSuccessCheap,
     alpha,
     localZeroReady: isLocalZeroTierReady(context),
+    tierSelector: tierSelectorFor(context),
     ...(pinnedModel !== undefined ? { pinnedModel } : {}),
     ...(sessionPin !== undefined ? { sessionPin } : {}),
     ...(context.options.quotaWindowPosition !== undefined

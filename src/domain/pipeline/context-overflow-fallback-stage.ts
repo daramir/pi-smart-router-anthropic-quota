@@ -19,7 +19,7 @@ import {
 import type { RoutingDecision } from '../types/index.js';
 import type { PipelineStage, RoutingContext } from './pipeline-stage.js';
 import type { StageResult } from './router-pipeline.js';
-import { withEstimatedCost } from './stage-helpers.js';
+import { tierSelectorFor, withEstimatedCost } from './stage-helpers.js';
 
 /**
  * True when the route should defer to context-overflow escalation: the
@@ -41,6 +41,7 @@ export function shouldAttemptContextOverflowFallback(
     context.fleet,
     context.contextFitRejected,
     context.fullFleet,
+    tierSelectorFor(context),
   );
 }
 
@@ -55,6 +56,7 @@ export function buildContextOverflowFallbackDecision(
     request,
     context.contextOverflowPreferredProvider,
     context.options.contextFitConfig,
+    tierSelectorFor(context),
   );
 
   if (overflow.kind === 'no_fit') {

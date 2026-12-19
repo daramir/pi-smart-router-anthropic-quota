@@ -21,6 +21,8 @@ import {
   GEMINI_REPLAY_INCOMPATIBLE,
   shouldFailoverOnProviderError,
   FORCE_HONORED_REASON,
+  CatalogPriceResolver,
+  TierSelector,
   attributePinBreak,
   isQuotaPinBreakReason,
 } from '../../../src/index.js';
@@ -357,6 +359,7 @@ function resolveHeadroomFallbackTarget(
   targetProfile: ModelProfile,
   estimatedInputTokens: number,
   excludeModelIds: readonly string[],
+  view: RequestView | null,
 ):
   | { kind: 'fit'; model: Model<Api>; profile: ModelProfile; decision: RoutingDecision }
   | { kind: 'no_fit'; reasonCode: typeof CONTEXT_OVERFLOW_NO_FIT } {
@@ -364,6 +367,12 @@ function resolveHeadroomFallbackTarget(
     effectiveFleet,
     request,
     targetProfile.provider,
+    undefined,
+    new TierSelector(
+      deps.tierSelectionPorts ?? {},
+      view?.priceResolver ?? new CatalogPriceResolver(null),
+      request.turn_type ?? 'unknown',
+    ),
   );
 
   if (overflow.kind === 'no_fit' || !overflow.model) {
@@ -712,6 +721,7 @@ export async function routeAndDelegate(
             targetProfile,
             estimatedInputTokens,
             headroomExcludedModelIds,
+            view,
           );
           if (fallbackTarget.kind === 'no_fit') {
             emitContextOverflowNoFit(outer, targetModel, fallbackTarget.reasonCode);
@@ -788,6 +798,7 @@ export async function routeAndDelegate(
             lengthStopProfile,
             estimatedInputTokens,
             headroomExcludedModelIds,
+            view,
           );
           if (fallbackTarget.kind === 'fit') {
             console.warn(

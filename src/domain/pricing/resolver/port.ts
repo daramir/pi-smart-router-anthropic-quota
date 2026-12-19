@@ -4,6 +4,7 @@
  */
 
 import type { ModelProfile, PriceCatalog } from '../../types/index.js';
+import type { PriceQuote } from '../pipeline/types.js';
 import type { ResolvedPrice } from '../price-resolution.js';
 
 export interface ResolvedRate extends ResolvedPrice {
@@ -13,6 +14,8 @@ export interface ResolvedRate extends ResolvedPrice {
 
 export interface PriceResolverPort {
   rate(model: ModelProfile): ResolvedRate;
+  /** The full quote behind a rate, when the request was priced by a pipeline. */
+  quoteFor?(modelId: string): PriceQuote | undefined;
 }
 
 /**

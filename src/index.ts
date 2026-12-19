@@ -384,6 +384,13 @@ export {
   type LoadedUserConfig,
 } from './config/user-config-loader.js';
 export { applyModelOverrides } from './config/apply-model-overrides.js';
+export { CatalogPriceResolver } from './domain/pricing/resolver/catalog-price-resolver.js';
+export {
+  TierSelector,
+  type TierEligibilityPolicy,
+  type TierSelectionPorts,
+  type TierSelectionStrategy,
+} from './domain/routing/selection/index.js';
 export {
   familyOf,
   quotaEntryHasData,

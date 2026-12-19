@@ -26,6 +26,9 @@ import type { PriceContext, PricingPipeline, PricingStage } from '../domain/pric
 import { CatalogPriceResolver } from '../domain/pricing/resolver/catalog-price-resolver.js';
 import type { FleetFilter } from '../domain/routing/fleet-filters/fleet-filter.js';
 import { SoftLimitFilter } from '../domain/routing/fleet-filters/soft-limit-filter.js';
+import { RuleBasedTierEligibility } from '../domain/routing/selection/eligibility.js';
+import { QualityCostStrategy } from '../domain/routing/selection/strategies.js';
+import type { TierSelectionPorts } from '../domain/routing/selection/tier-selector.js';
 import type { ModelProfile, PriceCatalog, RoutingRequest } from '../domain/types/index.js';
 import type { QuotaSnapshotPort } from '../domain/types/quota-snapshot.js';
 import type { UserConfig } from '../domain/types/user-config.js';
@@ -71,6 +74,8 @@ export interface RoutingFeatures {
   readonly pricingStages: readonly PricingStage[];
   /** `[]` when no filter is enabled. */
   readonly fleetFilters: readonly FleetFilter[];
+  /** Who may serve a tier and who wins it; `{}` → upstream's cheapest native model. */
+  readonly tierSelectionPorts: TierSelectionPorts;
   /** Apply hard context-fit limits to Turn Envelope candidates. */
   readonly turnEnvelopeContextFit: boolean;
   /** `null` when there are no pricing stages and no filters. */
@@ -84,6 +89,7 @@ export interface RoutingFeatures {
 const NONE: RoutingFeatures = Object.freeze({
   pricingStages: Object.freeze([]) as readonly PricingStage[],
   fleetFilters: Object.freeze([]) as readonly FleetFilter[],
+  tierSelectionPorts: Object.freeze({}),
   turnEnvelopeContextFit: false,
   requestView: null,
   quotaFailure: null,
@@ -130,12 +136,23 @@ export function composeRoutingFeatures(
       }),
     );
   }
-  if (config.tier_selection.mode === 'quality_cost') {
-    warnings.push('tier_selection.mode "quality_cost" is not implemented yet; using cheapest');
-  }
-  if (config.model_overrides.some((r) => (r.also_eligible?.length ?? 0) > 0)) {
-    warnings.push('model_overrides[].also_eligible is not implemented yet; ignored');
-  }
+
+  const selection = config.tier_selection;
+  const tierSelectionPorts: TierSelectionPorts = {
+    ...(selection.mode === 'quality_cost'
+      ? {
+          tierSelection: new QualityCostStrategy({
+            lambdaCost: selection.lambda_cost,
+            qualityCapability: selection.quality_capability,
+            costRefPer1M: selection.cost_ref_per_1m,
+            tieBreak: selection.tie_break,
+          }),
+        }
+      : {}),
+    ...(config.model_overrides.some((r) => (r.also_eligible?.length ?? 0) > 0)
+      ? { tierEligibility: new RuleBasedTierEligibility() }
+      : {}),
+  };
 
   const turnEnvelopeContextFit =
     config.pricing.soft_limit.enabled || config.tier_selection.mode === 'quality_cost';
@@ -148,6 +165,7 @@ export function composeRoutingFeatures(
   return Object.freeze({
     pricingStages: Object.freeze(pricingStages),
     fleetFilters: Object.freeze(fleetFilters),
+    tierSelectionPorts: Object.freeze(tierSelectionPorts),
     turnEnvelopeContextFit,
     requestView,
     quotaFailure,

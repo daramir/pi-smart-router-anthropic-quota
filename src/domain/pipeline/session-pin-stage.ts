@@ -10,7 +10,8 @@
 
 import type { PriceInput } from '../pricing/resolver/port.js';
 import type { RoutingRequest } from '../types/index.js';
-import type { PinLookupResult } from '../pinning/session-pinner.js';
+import type { PinLookupResult, PinTierSelection } from '../pinning/session-pinner.js';
+import type { TierSelector } from '../routing/selection/tier-selector.js';
 import { FORCE_REJECTED_NOT_IN_FLEET } from '../pinning/session-pinner.js';
 import { evaluateLoopEscalation } from '../pinning/loop-escalation.js';
 import { safeCloudDefault } from './safe-default.js';
@@ -19,6 +20,8 @@ import type { StageResult } from './router-pipeline.js';
 import {
   enrichRequestWithSaarCandidate,
   isPinOnlyFallbackActive,
+  servedTurnTier,
+  tierSelectorFor,
   withEstimatedCost,
 } from './stage-helpers.js';
 
@@ -77,6 +80,27 @@ export function createLoopEscalationStage(): PipelineStage {
 }
 
 /**
+ * Tier selection for the pinner; `undefined` unless a policy or strategy is
+ * injected, because the pinner's own sub-route pick is the provider's first
+ * economical model, not the cheapest.
+ */
+function pinTierSelection(
+  context: RoutingContext,
+  request: RoutingRequest,
+  selector: TierSelector,
+): PinTierSelection | undefined {
+  const { tierSelection, tierEligibility } = context.options;
+  if (tierSelection === undefined && tierEligibility === undefined) {
+    return undefined;
+  }
+  const candidate = context.fleet.find((m) => m.id === request.candidate_model_id);
+  return {
+    selector,
+    ...(candidate ? { candidateTier: servedTurnTier(request, candidate, selector) } : {}),
+  };
+}
+
+/**
  * Session pin stage (FR-006, FR-007, FR-008): warm-session pin reuse, SAAR
  * hard-lock / buffer routing, tool-result sub-routes, and fail-closed
  * force_model_id handling (SP-209, #121).
@@ -92,8 +116,13 @@ export function createSessionPinStage(): PipelineStage {
       }
 
       const existingPin = pinner.getPin(request.session_id);
-      const saarRequest = enrichRequestWithSaarCandidate(request, context.fleet);
-      const result = pinner.lookupPin(saarRequest, context.fleet);
+      const selector = tierSelectorFor(context);
+      const saarRequest = enrichRequestWithSaarCandidate(request, context.fleet, selector);
+      const result = pinner.lookupPin(
+        saarRequest,
+        context.fleet,
+        pinTierSelection(context, saarRequest, selector),
+      );
       const priceCatalog = context.prices;
       const costEstimator = context.options.costEstimator;
 
@@ -142,7 +171,7 @@ export function createSessionPinStage(): PipelineStage {
               {
                 request_id: request.request_id,
                 selected_model_id: model.id,
-                tier: model.tier,
+                tier: servedTurnTier(request, model, selector),
                 stage: 'session_pin',
                 reason_code: result.saarReason ?? 'saar_buffer_active',
                 routing_latency_ms: 0,
@@ -166,7 +195,8 @@ export function createSessionPinStage(): PipelineStage {
               {
                 request_id: request.request_id,
                 selected_model_id: model.id,
-                tier: model.tier,
+                // The tier served; an also-eligible model has another native tier.
+                tier: 'economical-cloud',
                 stage: 'session_pin',
                 reason_code: 'tool_result_sub_route',
                 routing_latency_ms: 0,

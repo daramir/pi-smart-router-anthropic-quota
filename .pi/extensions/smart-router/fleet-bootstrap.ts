@@ -33,6 +33,7 @@ import type {
   QuotaWindowPosition,
   ModelOverrideRule,
   OperatorConfig,
+  RoutingFeatures,
   StorePort,
   GatewayDispatchOptions,
   PiExtensionHooks,
@@ -50,6 +51,11 @@ export interface CreateDispatchOptionsExtras {
   readonly priceCatalog?: PriceCatalog | null;
   /** Rolling subscription quota position when available (see resolveQuotaWindowFeedPosition, SP-214). */
   readonly quotaWindowPosition?: QuotaWindowPosition;
+  /** The session's opt-in features; omitted → upstream tier selection. */
+  readonly routingFeatures?: Pick<
+    RoutingFeatures,
+    'tierSelectionPorts' | 'turnEnvelopeContextFit'
+  >;
 }
 
 /** Max telemetry rows scanned for the quota-window burn estimate (SP-214). */
@@ -283,6 +289,10 @@ export function createDispatchOptions(
       : {}),
     ...(hydraMatcher ? { hydraMatcher } : {}),
     ...(rateLimiter ? { rateLimiter } : {}),
+    ...extras?.routingFeatures?.tierSelectionPorts,
+    ...(extras?.routingFeatures?.turnEnvelopeContextFit
+      ? { turnEnvelopeContextFit: true }
+      : {}),
     typedJudgmentConfig,
     ...(typedJudgmentBinding.port
       ? { typedJudgmentPort: typedJudgmentBinding.port }
@@ -327,6 +337,7 @@ export async function rebuildFleet(
     ...createDispatchOptions(runtime.store, runtime.sessionPinner, runtime.hydraMatcher, {
       priceCatalog: catalog,
       ...(quotaWindowPosition !== undefined ? { quotaWindowPosition } : {}),
+      ...(runtime.routingFeatures ? { routingFeatures: runtime.routingFeatures } : {}),
     }),
     lifecycleHookState: runtime.lifecycleHookState,
   });

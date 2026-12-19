@@ -31,6 +31,7 @@ import type {
   StorePort,
   SessionRoutingSnapshot,
   RouterHandle,
+  TierSelectionPorts,
 } from '../../../src/index.js';
 
 import type { PlanningDelegateSpawnFn } from './planning-delegate.js';
@@ -89,6 +90,8 @@ export interface StreamDelegationDeps {
    * failover follows upstream rules.
    */
   quotaFailure?: QuotaFailureHandling | null;
+  /** The session's tier selection, for picks made outside the pipeline. */
+  tierSelectionPorts?: TierSelectionPorts;
   /** Session UI notice; unset when there is no UI or no session. */
   notify?: (message: string, level: 'info' | 'warning') => void;
   readonly executionLedger: ExecutionLedger;

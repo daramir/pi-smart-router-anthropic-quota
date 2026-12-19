@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   computeCurrentFleetScopeFingerprint,
   computeFleetScopeFingerprint,
+  createDispatchOptions,
   ensureFleetFresh,
   rebuildFleet,
 } from '../../../.pi/extensions/smart-router/fleet-bootstrap.js';
@@ -246,6 +247,53 @@ describe('config edits rebuild the fleet on the next routed turn', () => {
     expect(binding.loadForSession(runtime, ctx)).toEqual([]);
     expect(runtime.streamDeps.requestView).toBeNull();
     expect(runtime.userConfigWatch).toBeUndefined();
+  });
+
+  it('model overrides and tier selection reach the rebuilt fleet and router', async () => {
+    write(globalPath(), { version: 1 });
+    const s = await session();
+    const native = s.runtime.streamDeps.fleet[0]!;
+    expect(native.routing).toBeUndefined();
+
+    write(globalPath(), {
+      version: 1,
+      tier_selection: { mode: 'quality_cost' },
+      model_overrides: [
+        {
+          match: 'openai/*',
+          capabilities: { reasoning: 0.11 },
+          also_eligible: [{ tier: 'frontier-cloud', when: { max_quota_multiplier: 1 } }],
+        },
+      ],
+    });
+    await s.turn();
+    const overridden = s.runtime.streamDeps.fleet[0]!;
+    expect(overridden.capabilities).toEqual({ ...native.capabilities, reasoning: 0.11 });
+    expect(overridden.routing?.override_rules).toEqual(['openai/*']);
+
+    const options = createDispatchOptions(s.runtime.store, s.runtime.sessionPinner, undefined, {
+      routingFeatures: s.runtime.routingFeatures!,
+    });
+    expect(options.tierSelection?.id).toBe('quality_cost');
+    expect(options.tierEligibility).toBeDefined();
+    expect(options.turnEnvelopeContextFit).toBe(true);
+    // Only native frontier models plan by default; here the rule lets this one.
+    const decision = await s.runtime.streamDeps.router.dispatch.dispatch({
+      request_id: 'r',
+      session_id: 's',
+      prompt_text: 'Plan the migration',
+      turn_type: 'planning',
+      estimated_input_tokens: 100,
+    });
+    expect(decision).toMatchObject({ stage: 'turn_envelope', tier: 'frontier-cloud', selected_model_id: native.id });
+  });
+
+  it('without features the dispatch options have no selection fields', () => {
+    const runtime = runtimeFor(registry());
+    const options = createDispatchOptions(runtime.store, runtime.sessionPinner);
+    for (const key of ['tierSelection', 'tierEligibility', 'turnEnvelopeContextFit']) {
+      expect(options).not.toHaveProperty(key);
+    }
   });
 
   it('an invalid edit falls back like session_start, and fixing it recovers', async () => {

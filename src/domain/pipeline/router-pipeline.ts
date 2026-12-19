@@ -22,6 +22,10 @@
 
 import type { PriceResolverPort } from '../pricing/resolver/port.js';
 import type {
+  TierEligibilityPolicy,
+  TierSelectionStrategy,
+} from '../routing/selection/types.js';
+import type {
   CandidateScore,
   ModelProfile,
   PlanningDelegateConfig,
@@ -226,6 +230,16 @@ export interface PipelineOptions {
    * resolver passed to `route()` takes precedence.
    */
   readonly priceResolver?: PriceResolverPort;
+  /** Which model wins a tier. Omitted → the cheapest (upstream behaviour). */
+  readonly tierSelection?: TierSelectionStrategy;
+  /** Which models may serve a tier. Omitted → its own models only (upstream behaviour). */
+  readonly tierEligibility?: TierEligibilityPolicy;
+  /**
+   * Drop Turn Envelope candidates whose context window is too small. The Turn
+   * Envelope decides before the context_fit stage, so without this its pick can
+   * exceed the model's limit. Omitted → off (upstream behaviour).
+   */
+  readonly turnEnvelopeContextFit?: boolean;
   readonly contextFitConfig?: ContextFitConfig;
   /** Preloaded P(success) weights for tests; lazy-loads artifact when omitted (SP-105). */
   readonly pSuccessWeights?: PSuccessWeights;

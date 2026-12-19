@@ -10,7 +10,7 @@ import type {
   ModelProfile,
   RoutingRequest,
 } from '../types/index.js';
-import { selectLowestCostModel } from '../pinning/sub-route-policy.js';
+import { UPSTREAM_TIER_SELECTOR, type TierSelector } from './selection/tier-selector.js';
 
 export const CONTEXT_FIT_EXCEEDED = 'context_fit_exceeded' as const;
 
@@ -109,7 +109,8 @@ export function selectLargestWindowModel(
  * SP-095: escalate when economical/pinned models cannot fit context.
  *
  * 1. Same-provider largest-fit model
- * 2. Cheapest frontier model that fits
+ * 2. The frontier model the tier selector picks among those that fit
+ *    (the cheapest by default)
  * 3. Structured no-fit (never dispatch undersized)
  */
 export function resolveContextOverflowFallback(
@@ -117,6 +118,7 @@ export function resolveContextOverflowFallback(
   request: RoutingRequest,
   preferredProvider: string | null,
   config?: ContextFitConfig,
+  selector: TierSelector = UPSTREAM_TIER_SELECTOR,
 ): ContextOverflowFallbackResult {
   const estimatedInputTokens = resolveEstimatedInputTokens(request);
   const safetyMargin = resolveSafetyMargin(config);
@@ -137,10 +139,7 @@ export function resolveContextOverflowFallback(
     }
   }
 
-  const frontierCandidates = fleet.filter(
-    (model) => model.tier === 'frontier-cloud' && fits(model),
-  );
-  const frontierModel = selectLowestCostModel(frontierCandidates);
+  const frontierModel = selector.pick(fleet.filter(fits), 'frontier-cloud');
   if (frontierModel) {
     return {
       kind: 'selected',
@@ -163,15 +162,13 @@ export function needsContextOverflowFallback(
   activeFleet: readonly ModelProfile[],
   rejected: readonly CandidateScore[],
   fullFleet: readonly ModelProfile[],
+  selector: TierSelector = UPSTREAM_TIER_SELECTOR,
 ): boolean {
   if (rejected.length === 0) {
     return false;
   }
 
-  const hasActiveEconomical = activeFleet.some(
-    (model) => model.tier === 'economical-cloud' && isHealthy(model),
-  );
-  if (hasActiveEconomical) {
+  if (selector.candidates(activeFleet, 'economical-cloud').length > 0) {
     return false;
   }
 

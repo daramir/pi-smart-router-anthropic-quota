@@ -12,18 +12,20 @@
  */
 
 import type { PriceInput } from '../pricing/resolver/port.js';
+import { TierSelector, UPSTREAM_TIER_SELECTOR } from '../routing/selection/tier-selector.js';
 import type {
   ModelProfile,
   RoutingDecision,
   RoutingRequest,
   Tier,
+  TurnType,
 } from '../types/index.js';
 import type { RoutingCostEstimator } from '../ports/telemetry-emitter-port.js';
 import { classifyTurnEnvelope } from '../triage/turn-envelope.js';
 import type { TriageVerdict } from '../triage/triage-engine.js';
-import { selectLowestCostModel } from '../pinning/sub-route-policy.js';
 import { clusterReasonCode } from '../../config/routing-clusters-loader.js';
 import type { ClusterMatchResult } from '../matching/cluster-matcher.js';
+import type { RoutingContext } from './pipeline-stage.js';
 import type { PipelineOptions } from './router-pipeline.js';
 
 // ─── Local-zero eligibility gates ────────────────────────────────────────────
@@ -170,6 +172,15 @@ export const TURN_TIER_MAP: Readonly<Record<string, Tier | null>> = {
   unknown: null,
 };
 
+/** The selector every stage of this route uses to pick a model for a tier. */
+export function tierSelectorFor(
+  context: RoutingContext,
+  turnType: TurnType = context.request.turn_type ??
+    classifyTurnEnvelope(context.request.messages),
+): TierSelector {
+  return new TierSelector(context.options, context.prices, turnType);
+}
+
 /** True when pin-only emergency fallback is active for a warm session (SP-161). */
 export function isPinOnlyFallbackActive(
   options: PipelineOptions,
@@ -187,6 +198,25 @@ export function isPinOnlyFallbackActive(
   return pinner.getPin(request.session_id) !== null;
 }
 
+/** Tier the turn type routes to, or `null` when it has no tier bias. */
+export function turnTargetTier(request: RoutingRequest): Tier | null {
+  const turnType = request.turn_type ?? classifyTurnEnvelope(request.messages);
+  return TURN_TIER_MAP[turnType] ?? null;
+}
+
+/**
+ * The tier `model` serves on this turn: the turn's target tier when the model
+ * is eligible for it, else the model's own.
+ */
+export function servedTurnTier(
+  request: RoutingRequest,
+  model: ModelProfile,
+  selector: TierSelector,
+): Tier {
+  const targetTier = turnTargetTier(request);
+  return targetTier && selector.isEligible(model, targetTier) ? targetTier : model.tier;
+}
+
 /**
  * Enrich the request with a SAAR candidate model derived from the turn-type
  * tier bias when the caller did not provide one explicitly.
@@ -194,21 +224,18 @@ export function isPinOnlyFallbackActive(
 export function enrichRequestWithSaarCandidate(
   request: RoutingRequest,
   fleet: readonly ModelProfile[],
+  selector: TierSelector = UPSTREAM_TIER_SELECTOR,
 ): RoutingRequest {
   if (request.candidate_model_id) {
     return request;
   }
 
-  const turnType = request.turn_type ?? classifyTurnEnvelope(request.messages);
-  const targetTier = TURN_TIER_MAP[turnType] ?? null;
+  const targetTier = turnTargetTier(request);
   if (!targetTier) {
     return request;
   }
 
-  const tierCandidates = fleet.filter(
-    (m) => m.tier === targetTier && m.healthy !== false,
-  );
-  const model = selectLowestCostModel(tierCandidates);
+  const model = selector.pick(fleet, targetTier);
   if (!model) {
     return request;
   }
@@ -222,9 +249,8 @@ export function enrichRequestWithSaarCandidate(
 export function constrainFleetToTierHint(
   fleet: readonly ModelProfile[],
   tierHint: Tier,
+  selector: TierSelector = UPSTREAM_TIER_SELECTOR,
 ): readonly ModelProfile[] {
-  const filtered = fleet.filter(
-    (model) => model.tier === tierHint && model.healthy !== false,
-  );
+  const filtered = selector.candidates(fleet, tierHint);
   return filtered.length > 0 ? filtered : fleet;
 }

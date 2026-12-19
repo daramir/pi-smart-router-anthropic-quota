@@ -72,17 +72,21 @@ describe('composeRoutingFeatures', () => {
     expect(f.warnings).toEqual([expect.stringContaining('no quota snapshot')]);
   });
 
-  it('features that are not implemented yet warn instead of looking active', () => {
-    const f = composeRoutingFeatures(
-      cfg({
-        tier_selection: { mode: 'quality_cost' },
-        model_overrides: [{ match: 'a/b', also_eligible: [{ tier: 'economical-cloud', when: { max_quota_multiplier: 0.25 } }] }],
-      }),
-    );
-    expect(f.fleetFilters).toEqual([]);
+  it('tier selection: ports only for what the config turns on', () => {
+    const rule = { match: 'a/b', also_eligible: [{ tier: 'economical-cloud', when: { max_quota_multiplier: 0.25 } }] };
+    const portsOf = (patch: Record<string, unknown>) => composeRoutingFeatures(cfg(patch)).tierSelectionPorts;
+
+    expect(portsOf({})).toEqual({});
+    expect(portsOf({ model_overrides: [{ match: 'a/b', quality_bias: 0.1 }] })).toEqual({});
+    expect(Object.keys(portsOf({ model_overrides: [rule] }))).toEqual(['tierEligibility']);
+    expect(portsOf({ tier_selection: { mode: 'quality_cost' } }).tierSelection?.id).toBe('quality_cost');
+    expect(portsOf({ tier_selection: { mode: 'quality_cost' } }).tierEligibility).toBeUndefined();
+  });
+
+  it('tier selection alone needs no priced view and gives no warning', () => {
+    const f = composeRoutingFeatures(cfg({ tier_selection: { mode: 'quality_cost' } }));
     expect(f.requestView).toBeNull();
-    expect(f.warnings).toHaveLength(2);
-    for (const w of f.warnings) expect(w).toContain('not implemented yet');
+    expect(f.warnings).toEqual([]);
   });
 
   it('soft limit enabled → SoftLimitFilter wired, requestView active', () => {

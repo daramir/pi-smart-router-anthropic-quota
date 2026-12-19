@@ -21,7 +21,7 @@ import {
   evaluateModelSwitchBreakeven,
   type ModelSwitchBreakevenContext,
 } from '../pinning/session-pinner.js';
-import { selectLowestCostModel } from '../pinning/sub-route-policy.js';
+import { filterFleetByContextFit } from '../routing/context-fit.js';
 import { applyMainLoopCapabilityFloor } from '../routing/flash-class.js';
 import { CrossProviderHandoffTracker } from '../routing/cross-provider-handoff.js';
 import { DEFAULT_OPERATOR_CONFIG } from '../../config/defaults.js';
@@ -34,7 +34,12 @@ import {
 } from '../ports/telemetry-emitter-port.js';
 import type { PipelineStage, RoutingContext } from './pipeline-stage.js';
 import type { StageResult } from './router-pipeline.js';
-import { TURN_TIER_MAP, isPinOnlyFallbackActive, withEstimatedCost } from './stage-helpers.js';
+import {
+  TURN_TIER_MAP,
+  isPinOnlyFallbackActive,
+  tierSelectorFor,
+  withEstimatedCost,
+} from './stage-helpers.js';
 
 function shouldDeferPlanningForSaar(context: RoutingContext): boolean {
   const saarConfig = context.options.saarConfig;
@@ -274,10 +279,16 @@ export function createTurnEnvelopeStage(): PipelineStage {
         return { decided: false, stage: 'turn_envelope' };
       }
 
-      const tierCandidates = context.fleet.filter(
-        (m) => m.tier === targetTier && m.healthy !== false,
-      );
-      const targetModel = selectLowestCostModel(tierCandidates);
+      const selector = tierSelectorFor(context, turnType);
+      let tierCandidates = selector.candidates(context.fleet, targetTier);
+      if (context.options.turnEnvelopeContextFit) {
+        tierCandidates = filterFleetByContextFit(
+          tierCandidates,
+          request,
+          context.options.contextFitConfig,
+        ).effectiveFleet;
+      }
+      const targetModel = selector.select(tierCandidates, targetTier);
       if (!targetModel) {
         return { decided: false, stage: 'turn_envelope' };
       }

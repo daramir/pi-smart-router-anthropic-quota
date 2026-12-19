@@ -29,6 +29,7 @@ import type {
 import type { QuotaWindowPosition } from '../types/entities.js';
 import { DEFAULT_SAAR_CONFIG, type VirtualCostV2Config } from '../types/schemas.js';
 import type { StorePort } from '../types/store-port.js';
+import type { TierSelector } from '../routing/selection/tier-selector.js';
 import { resolveFrugalityCostPer1M } from '../pricing/price-resolution.js';
 import {
   computeKvCacheSavings,
@@ -98,6 +99,17 @@ export interface PinLookupResult {
   readonly forceRejectionReason?: string;
   /** SP-209 / #121: the force_model_id value that was rejected. */
   readonly forceModelId?: string;
+}
+
+/** How this turn picks models for a tier, when a policy or strategy is injected. */
+export interface PinTierSelection {
+  readonly selector: TierSelector;
+  /**
+   * The tier `candidate_model_id` serves this turn. It differs from the
+   * model's own tier when the model is also eligible for another one: serving
+   * the economical tier is then not an upgrade to frontier.
+   */
+  readonly candidateTier?: Tier | undefined;
 }
 
 export interface SessionPinnerConfig {
@@ -387,14 +399,18 @@ export class SessionPinner {
   /**
    * Synchronous pin lookup — must complete in <1ms.
    * All data is in-memory (Map); no I/O.
+   *
+   * Without `selection`, as upstream: a candidate has its own tier, and a
+   * tool_result sub-route takes the provider's first economical model.
    */
   lookupPin(
     request: RoutingRequest,
     fleet: readonly ModelProfile[],
+    selection?: PinTierSelection,
   ): PinLookupResult {
     this.lastFleet = fleet;
     this.pinBreaks.delete(request.session_id);
-    this.observeShadowTier(request, fleet);
+    this.observeShadowTier(request, fleet, selection?.candidateTier);
 
     const flipFlopPinned = this.flipFlopGuard.isTierPinned(request.session_id);
     if (flipFlopPinned) {
@@ -429,7 +445,7 @@ export class SessionPinner {
 
     // ── Break rule evaluation (FR-008) ──────────────────────────────────────
 
-    const breakResult = this.evaluateBreakRules(request, pin, fleet);
+    const breakResult = this.evaluateBreakRules(request, pin, fleet, selection?.candidateTier);
     if (breakResult) {
       if (breakResult.breakReason !== undefined) {
         this.notePinBreak(request.session_id, breakResult.breakReason, pin);
@@ -451,14 +467,14 @@ export class SessionPinner {
 
     // ── SAAR policy (SP-122) ────────────────────────────────────────────────
 
-    const saarResult = this.evaluateSaarPolicy(request, pin, fleet);
+    const saarResult = this.evaluateSaarPolicy(request, pin, fleet, selection?.candidateTier);
     if (saarResult) {
       return saarResult;
     }
 
     // ── Sub-routing (FR-024) ────────────────────────────────────────────────
 
-    const subRouteResult = this.evaluateSubRouting(request, pin, fleet);
+    const subRouteResult = this.evaluateSubRouting(request, pin, fleet, selection?.selector);
     if (subRouteResult) {
       return subRouteResult;
     }
@@ -589,8 +605,9 @@ export class SessionPinner {
   private observeShadowTier(
     request: RoutingRequest,
     fleet: readonly ModelProfile[],
+    candidateTier?: Tier,
   ): void {
-    const shadowTier = this.resolveShadowTier(request, fleet);
+    const shadowTier = this.resolveShadowTier(request, fleet, candidateTier);
     if (!shadowTier) {
       return;
     }
@@ -604,6 +621,7 @@ export class SessionPinner {
   private resolveShadowTier(
     request: RoutingRequest,
     fleet: readonly ModelProfile[],
+    candidateTier?: Tier,
   ): Tier | null {
     if (!request.candidate_model_id) {
       return null;
@@ -613,7 +631,7 @@ export class SessionPinner {
       (model) =>
         model.id === request.candidate_model_id && model.healthy !== false,
     );
-    return candidate?.tier ?? null;
+    return candidate ? (candidateTier ?? candidate.tier) : null;
   }
 
   private resolveFlipFlopPin(
@@ -689,6 +707,7 @@ export class SessionPinner {
     request: RoutingRequest,
     pin: SessionPin,
     fleet: readonly ModelProfile[],
+    servedTier?: Tier,
   ): PinLookupResult | null {
     if (!this.saarConfig) {
       return null;
@@ -716,11 +735,12 @@ export class SessionPinner {
           (m) => m.id === request.candidate_model_id && m.healthy !== false,
         )
       : undefined;
+    const candidateTier = servedTier ?? candidate?.tier;
 
-    if (tracker.isInBufferWindow() && candidate) {
+    if (tracker.isInBufferWindow() && candidate && candidateTier) {
       if (
-        isTierUpgrade(pinnedModel.tier, candidate.tier) &&
-        !this.isFlipFlopTierChangeBlocked(request.session_id, candidate.tier)
+        isTierUpgrade(pinnedModel.tier, candidateTier) &&
+        !this.isFlipFlopTierChangeBlocked(request.session_id, candidateTier)
       ) {
         return {
           action: 'saar_route',
@@ -735,8 +755,9 @@ export class SessionPinner {
       if (
         isToolLoopTurn(request.turn_type) &&
         candidate &&
-        isTierUpgrade(pinnedModel.tier, candidate.tier) &&
-        !this.isFlipFlopTierChangeBlocked(request.session_id, candidate.tier)
+        candidateTier &&
+        isTierUpgrade(pinnedModel.tier, candidateTier) &&
+        !this.isFlipFlopTierChangeBlocked(request.session_id, candidateTier)
       ) {
         this.recordPin(request.session_id, candidate.id, pin.pin_reason);
         const upgraded = fleet.find((m) => m.id === candidate.id)!;
@@ -765,6 +786,7 @@ export class SessionPinner {
     request: RoutingRequest,
     pin: SessionPin,
     fleet: readonly ModelProfile[],
+    candidateTier?: Tier,
   ): PinLookupResult | null {
     // 1. History compaction → break pin, allow full re-route
     if (request.compaction_flag) {
@@ -796,6 +818,7 @@ export class SessionPinner {
       request,
       pin,
       fleet,
+      candidateTier,
     );
     if (cacheEconomicsResult) {
       return cacheEconomicsResult;
@@ -833,6 +856,7 @@ export class SessionPinner {
     request: RoutingRequest,
     pin: SessionPin,
     fleet: readonly ModelProfile[],
+    candidateTier?: Tier,
   ): PinLookupResult | null {
     if (!request.candidate_model_id) {
       return null;
@@ -857,7 +881,12 @@ export class SessionPinner {
       return null;
     }
 
-    if (this.isFlipFlopTierChangeBlocked(request.session_id, candidate.tier)) {
+    if (
+      this.isFlipFlopTierChangeBlocked(
+        request.session_id,
+        candidateTier ?? candidate.tier,
+      )
+    ) {
       return null;
     }
 
@@ -965,6 +994,7 @@ export class SessionPinner {
     request: RoutingRequest,
     pin: SessionPin,
     fleet: readonly ModelProfile[],
+    selector?: TierSelector,
   ): PinLookupResult | null {
     if (request.turn_type !== 'tool_result') {
       return null;
@@ -985,19 +1015,25 @@ export class SessionPinner {
       return null;
     }
 
-    const econModel = fleet.find(
-      (m) =>
-        m.tier === 'economical-cloud' &&
-        m.provider === pinnedModel.provider &&
-        m.id !== pin.pinned_model_id &&
-        m.healthy !== false,
-    );
+    const econModel = selector
+      ? selector.pick(
+          fleet.filter((m) => m.provider === pinnedModel.provider),
+          'economical-cloud',
+        )
+      : fleet.find(
+          (m) =>
+            m.tier === 'economical-cloud' &&
+            m.provider === pinnedModel.provider &&
+            m.id !== pin.pinned_model_id &&
+            m.healthy !== false,
+        );
 
-    if (!econModel) {
+    // The selector may choose the pinned model itself: nothing to sub-route.
+    if (!econModel || econModel.id === pin.pinned_model_id) {
       return null;
     }
 
-    if (this.isFlipFlopTierChangeBlocked(request.session_id, econModel.tier)) {
+    if (this.isFlipFlopTierChangeBlocked(request.session_id, 'economical-cloud')) {
       return null;
     }
 
