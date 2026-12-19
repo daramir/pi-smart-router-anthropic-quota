@@ -167,6 +167,22 @@ describe('SoftLimitFilter', () => {
   });
 });
 
+describe('forced and duplicated models', () => {
+  it('never drops anything on a turn that forces a model', () => {
+    const fleet = [HAiku, DEEPSEEK];
+    const forced = { ...ctx(120_000), request: { ...request(120_000), force_model_id: HAiku.id } };
+    expect(filter.filter(fleet, forced)).toEqual(fleet);
+  });
+
+  it('the first provider of a duplicated id decides, because calls go to it', () => {
+    const flat: ModelProfile = { ...model('haiku', 'economical-cloud', undefined), provider: 'other' };
+    expect(filter.filter([HAiku, flat, DEEPSEEK], ctx(120_000))).toEqual([DEEPSEEK]);
+    expect(filter.filter([flat, HAiku, DEEPSEEK], ctx(120_000))).toEqual([flat, HAiku, DEEPSEEK]);
+    // Nothing else in the tier: the copy that gets the call is kept.
+    expect(filter.filter([HAiku, flat], ctx(120_000))).toEqual([HAiku]);
+  });
+});
+
 describe('soft limit from a user override', () => {
   const limited = (m: ModelProfile, soft_max_input_tokens: number): ModelProfile => ({
     ...m,

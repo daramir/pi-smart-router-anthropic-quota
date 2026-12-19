@@ -3,7 +3,7 @@
  *
  * Drops models whose soft input-token limit is exceeded by the request's
  * estimated input tokens, unless the model is the last healthy model of its
- * native tier (`soft_limit_kept_last_resort`).
+ * native tier (`soft_limit_kept_last_resort`). A forced model is never dropped.
  *
  * The limit is `routing.soft_max_input_tokens` (a user override) or, without
  * one, `floor(margin × min(cost_tiers.input_tokens_above))`.
@@ -49,46 +49,28 @@ export class SoftLimitFilter implements FleetFilter {
   constructor(private readonly options: SoftLimitFilterOptions) {}
 
   filter(fleet: readonly ModelProfile[], ctx: FleetFilterContext): readonly ModelProfile[] {
+    // An explicit choice wins, as in the context-fit and tool-history guards.
+    if (ctx.request.force_model_id) return fleet;
+
+    // When two providers offer the same id, calls go to the first one, so its
+    // limit decides for the id.
     const tokens = estimatedInputTokens(ctx.request);
-
-    // Compute soft-max for every model.
-    const softMaxes = new Map<string, number | undefined>();
+    const exceeds = new Map<string, boolean>();
     for (const model of fleet) {
-      softMaxes.set(model.id, computeSoftMax(model, this.options));
+      if (exceeds.has(model.id)) continue;
+      const softMax = computeSoftMax(model, this.options);
+      exceeds.set(model.id, softMax !== undefined && tokens > softMax);
     }
 
-    const exceeds = (model: ModelProfile): boolean => {
-      const sm = softMaxes.get(model.id);
-      return sm !== undefined && tokens > sm;
-    };
-
-    // Only healthy models matter for last-resort logic.
-    const healthy = (model: ModelProfile): boolean => model.healthy !== false;
-
-    // Group healthy models by tier.
-    const byTier = new Map<string, ModelProfile[]>();
-    for (const model of fleet) {
-      if (!healthy(model)) continue;
-      const arr = byTier.get(model.tier) ?? [];
-      arr.push(model);
-      byTier.set(model.tier, arr);
+    // Unhealthy models pass through and never count as the last one of a tier.
+    const dropped = new Set(
+      fleet.filter((m) => m.healthy !== false && exceeds.get(m.id)),
+    );
+    // Keep the first model of each tier that would otherwise lose all of them.
+    for (const tier of new Set([...dropped].map((m) => m.tier))) {
+      const healthy = fleet.filter((m) => m.tier === tier && m.healthy !== false);
+      if (healthy.every((m) => dropped.has(m))) dropped.delete(healthy[0]!);
     }
-
-    // For each tier, if no healthy model passes the soft limit, keep the
-    // first healthy model that exceeds it as last resort.
-    const lastResortIds = new Set<string>();
-    for (const [, models] of byTier) {
-      const hasPassing = models.some((m) => !exceeds(m));
-      if (!hasPassing) {
-        const first = models.find((m) => exceeds(m));
-        if (first) lastResortIds.add(first.id);
-      }
-    }
-
-    return fleet.filter((model) => {
-      if (!healthy(model)) return true;
-      if (!exceeds(model)) return true;
-      return lastResortIds.has(model.id);
-    });
+    return dropped.size === 0 ? fleet : fleet.filter((m) => !dropped.has(m));
   }
 }

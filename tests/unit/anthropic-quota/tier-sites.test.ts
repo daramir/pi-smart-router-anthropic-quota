@@ -95,6 +95,10 @@ const SITES: Record<string, Record<string, string>> = {
     "const tierLabel = tier === 'frontier-cloud' ? 'Frontier' : 'Economical tier';": LABEL,
     "(best.tier === 'economical-cloud' || best.tier === 'zero-tier') &&": LABEL,
   },
+  'src/domain/routing/fleet-filters/soft-limit-filter.ts': {
+    'const healthy = fleet.filter((m) => m.tier === tier && m.healthy !== false);':
+      'keeps the last model of each native tier',
+  },
   'src/domain/routing/p-success-classifier.ts': {
     "record.tier === 'economical-cloud' || record.tier === 'zero-tier' ? 1 : 0,": 'training data labels',
   },

@@ -493,6 +493,15 @@ describe('soft limit', () => {
     expect(t.view?.fleet.some((m) => m.id === HAIKU_SUB)).toBe(true);
   });
 
+  it('120k with Haiku forced: an explicit choice beats the soft limit', async () => {
+    const t = await session(SOFT_LIMIT_ON, null, TIERED_FLEET).turn(PLANNING, {
+      force: HAIKU_SUB,
+      estimated_input_tokens: 120_000,
+    });
+    expect(t.decision.selected_model_id).toBe(HAIKU_SUB);
+    expect(t.decision.reason_code).not.toContain('rejected');
+  });
+
   it('Haiku kept as last resort when it is the only economical model', async () => {
     const onlyHaiku = TIERED_FLEET.filter((m) => m.tier === 'economical-cloud' && m.id === HAIKU_SUB);
     expect(onlyHaiku).toHaveLength(1);
