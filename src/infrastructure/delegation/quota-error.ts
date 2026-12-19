@@ -75,9 +75,14 @@ export function parseAnthropicWireError(errorMessage: string): WireError | undef
   return { status, type, message, retryAfterS };
 }
 
-/** A provider login that can no longer be refreshed; the user must log in again. */
+/** A provider login that could not be refreshed: its other models fail the same way. */
 export interface AuthErrorClass {
-  readonly kind: 'auth_expired';
+  /**
+   * `auth_expired`: the server refused the login; the user must log in again.
+   * `auth_unavailable`: the refresh did not get an answer about the login
+   * (network, timeout, server error); it may work on the next turn.
+   */
+  readonly kind: 'auth_expired' | 'auth_unavailable';
   readonly provider: string;
 }
 
@@ -87,16 +92,25 @@ export interface AuthErrorClass {
  *
  *   Anthropic token refresh request failed. url=…/v1/oauth/token; details=Error: HTTP request
  *   failed. status=400; … body={"error": "invalid_grant", "error_description": "Refresh token expired"}
+ *
+ * The same wrapper carries network failures (`details=TypeError: fetch failed`).
  */
-const AUTH_EXPIRED = /invalid_grant|refresh token expired|token refresh request failed/i;
+const REFRESH_FAILED = /token refresh request failed/i;
+const LOGIN_REFUSED = /invalid_grant|refresh token expired/i;
+const REFUSED_STATUS = /\bstatus=40[013]\b/;
 
 /**
- * `auth_expired` when a thrown delegation error is a failed login refresh,
- * for any provider, else `null`. Matches the error text only.
+ * Classify a thrown delegation error that is a failed login refresh, for any
+ * provider; `null` for anything else. Matches the error text only.
  */
 export function classifyAuthError(error: unknown, provider: string): AuthErrorClass | null {
   const text = error instanceof Error ? error.message : typeof error === 'string' ? error : undefined;
-  return text !== undefined && AUTH_EXPIRED.test(text) ? { kind: 'auth_expired', provider } : null;
+  if (text === undefined) return null;
+  const refreshFailed = REFRESH_FAILED.test(text);
+  if (LOGIN_REFUSED.test(text) || (refreshFailed && REFUSED_STATUS.test(text))) {
+    return { kind: 'auth_expired', provider };
+  }
+  return refreshFailed ? { kind: 'auth_unavailable', provider } : null;
 }
 
 /**

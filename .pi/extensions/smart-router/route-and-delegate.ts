@@ -229,12 +229,12 @@ function selectQuotaFailover(
 }
 
 /**
- * A delegated call threw because the provider's login can no longer be
- * refreshed: every model of that provider would fail the same way. Exclude
- * them all from this turn's failover and tell the user to log in again.
- * Returns the provider, or `undefined` when the error is anything else.
+ * A delegated call threw because the provider's login could not be refreshed:
+ * every model of that provider would fail the same way. Exclude them all from
+ * this turn's failover and, when the login is refused, tell the user to log in
+ * again. Returns the provider, or `undefined` when the error is anything else.
  */
-function excludeExpiredLoginProvider(
+function excludeFailedLoginProvider(
   deps: StreamDelegationDeps,
   error: unknown,
   targetModel: Model<Api>,
@@ -253,7 +253,7 @@ function excludeExpiredLoginProvider(
   for (const p of effectiveFleet) {
     if (p.provider === authError.provider && !failedModelIds.includes(p.id)) failedModelIds.push(p.id);
   }
-  quota.authExpired(authError.provider);
+  if (authError.kind === 'auth_expired') quota.authExpired(authError.provider);
   return authError.provider;
 }
 
@@ -724,8 +724,8 @@ export async function routeAndDelegate(
   const estimatedInputTokens =
     request.estimated_input_tokens ?? request.prompt_text.length;
   let pendingFailoverInfo: FailoverNoticeInfo | undefined;
-  /** Providers whose login expired this turn; the safe default skips them too. */
-  const expiredLoginProviders = new Set<string>();
+  /** Providers whose login failed this turn; the safe default skips them too. */
+  const failedLoginProviders = new Set<string>();
 
   while (true) {
     // Phase boundary: abort before each failover / delegation attempt.
@@ -1102,15 +1102,15 @@ export async function routeAndDelegate(
       if (!failedModelIds.includes(targetModel.id)) {
         failedModelIds.push(targetModel.id);
       }
-      const expiredProvider = excludeExpiredLoginProvider(
+      const failedLogin = excludeFailedLoginProvider(
         deps,
         error,
         targetModel,
         failedModelIds,
         effectiveFleet,
       );
-      if (expiredProvider !== undefined) {
-        expiredLoginProviders.add(expiredProvider);
+      if (failedLogin !== undefined) {
+        failedLoginProviders.add(failedLogin);
       }
 
       const failover = deps.router.dispatch.selectFailover(
@@ -1137,8 +1137,8 @@ export async function routeAndDelegate(
 
       const fallbackModel = resolveFallbackModel(
         deps,
-        expiredLoginProviders.size > 0
-          ? effectiveFleet.filter((p) => !expiredLoginProviders.has(p.provider))
+        failedLoginProviders.size > 0
+          ? effectiveFleet.filter((p) => !failedLoginProviders.has(p.provider))
           : effectiveFleet,
       );
       if (!fallbackModel || fallbackModel.id === targetModel.id) {

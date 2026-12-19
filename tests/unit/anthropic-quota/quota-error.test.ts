@@ -158,8 +158,21 @@ describe('classifyAuthError', () => {
   });
 
   it('matches each wording on its own, from any provider', () => {
-    for (const text of ['invalid_grant', 'Refresh token expired', 'openai token refresh request failed']) {
+    for (const text of ['invalid_grant', 'Refresh token expired', 'token refresh request failed. status=401;']) {
       expect(classifyAuthError(new Error(text), 'openrouter')?.kind).toBe('auth_expired');
+    }
+  });
+
+  it('a refresh that got no answer about the login → auth_unavailable', () => {
+    const wrapped = (details: string) =>
+      new Error(`Anthropic token refresh request failed. url=https://platform.claude.com/v1/oauth/token; details=${details}`);
+    for (const details of [
+      'TypeError: fetch failed; cause=Error: getaddrinfo ENOTFOUND',
+      'TimeoutError: The operation was aborted due to timeout',
+      'Error: HTTP request failed. status=503; url=x; body=upstream error',
+      'Error: HTTP request failed. status=429; url=x; body=slow down',
+    ]) {
+      expect(classifyAuthError(wrapped(details), 'anthropic')).toEqual({ kind: 'auth_unavailable', provider: 'anthropic' });
     }
   });
 

@@ -356,6 +356,16 @@ describe('routeAndDelegate: expired login on a delegated call', () => {
     expect(recordOutcome).toHaveBeenCalledWith(SONNET_SUB.id, { code: 'STREAM_DELEGATION_ERROR' });
   });
 
+  it('a refresh that failed on the network skips the provider without asking for a login', async () => {
+    const offline = new Error('Anthropic token refresh request failed. url=x; details=TypeError: fetch failed');
+    const h = setup({ quota: true, failing: {}, throwing: { [SONNET_SUB.id]: offline } });
+    spyCredentials(h);
+    await h.run();
+    expect(credentialAttempts(h)).toEqual([SONNET_SUB.id, DEEPSEEK.id]);
+    expect(h.calls).toEqual(['selectFailover']);
+    expect(h.notify).not.toHaveBeenCalled();
+  });
+
   it('a thrown non-auth error keeps upstream behaviour (only the failed model excluded)', async () => {
     const h = setup({ quota: true, failing: {}, throwing: { [SONNET_SUB.id]: new Error('socket hang up') } });
     spyCredentials(h);

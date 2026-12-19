@@ -67,7 +67,7 @@ export type RequestViewFn = (
 /** Classifies a failed delegated call; wired only with `anthropic_quota`. */
 export interface QuotaFailurePolicy {
   classify(errorMessage: string | undefined, provider: string, now: Date): QuotaErrorClass | null;
-  /** A thrown delegation error that is an expired login (any provider). */
+  /** A thrown delegation error that is a failed login refresh (any provider). */
   classifyThrown(error: unknown, provider: string): AuthErrorClass | null;
 }
 
