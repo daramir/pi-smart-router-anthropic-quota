@@ -109,10 +109,17 @@ function statusFor(kind: UsageErrorKind | 'no_token'): QuotaProviderEntry['statu
   return 'error';
 }
 
+interface QueuedCheck {
+  mode: CheckMode;
+  /** Of the latest caller, so a check queued after an abort still runs. */
+  signal: AbortSignal;
+  promise: Promise<CheckOutcome>;
+}
+
 export class QuotaFeed {
   private readonly cadence = new Map<string, CadenceState>();
   private readonly inflight = new Map<string, Promise<CheckOutcome>>();
-  private readonly queued = new Map<string, { mode: CheckMode; promise: Promise<CheckOutcome> }>();
+  private readonly queued = new Map<string, QueuedCheck>();
   private abortController = new AbortController();
   private readonly now: () => Date;
   private readonly fetchUsage: (token: string, opts: FetchUsageOptions) => Promise<UsageResult>;
@@ -171,8 +178,11 @@ export class QuotaFeed {
   }
 
   check(provider: string, mode: CheckMode): Promise<CheckOutcome> {
+    // Taken now, not when the work starts: `abort()` replaces the controller,
+    // and a check made before it must not fetch after it.
+    const signal = this.abortController.signal;
     const running = this.inflight.get(provider);
-    if (!running) return this.start(provider, mode);
+    if (!running) return this.start(provider, mode, signal);
 
     // A check is already running, but it was evaluated with OLDER counters, so
     // its answer is not ours (e.g. the 5th turn_end arriving while the 4th's
@@ -181,28 +191,32 @@ export class QuotaFeed {
     const queued = this.queued.get(provider);
     if (queued) {
       if (MODE_RANK[mode] > MODE_RANK[queued.mode]) queued.mode = mode;
+      queued.signal = signal;
       return queued.promise;
     }
-    const entry: { mode: CheckMode; promise: Promise<CheckOutcome> } = { mode, promise: Promise.resolve(null as never) };
+    const entry: QueuedCheck = { mode, signal, promise: Promise.resolve(null as never) };
     entry.promise = running
       .catch(() => undefined)
       .then(() => {
         this.queued.delete(provider);
-        return this.start(provider, entry.mode);
+        return this.start(provider, entry.mode, entry.signal);
       });
     this.queued.set(provider, entry);
     return entry.promise;
   }
 
-  private start(provider: string, mode: CheckMode): Promise<CheckOutcome> {
-    const p: Promise<CheckOutcome> = this.runCheck(provider, mode).finally(() => {
+  private start(provider: string, mode: CheckMode, signal: AbortSignal): Promise<CheckOutcome> {
+    const p: Promise<CheckOutcome> = this.runCheck(provider, mode, signal).finally(() => {
       if (this.inflight.get(provider) === p) this.inflight.delete(provider);
     });
     this.inflight.set(provider, p);
     return p;
   }
 
-  /** `session_shutdown`: abort any in-flight fetch. Leases are released by `finally`. */
+  /**
+   * `session_shutdown`: abort every check made so far, whether it is fetching,
+   * still reading the file or queued. Leases are released by `finally`.
+   */
   abort(): void {
     this.abortController.abort();
     this.abortController = new AbortController();
@@ -251,17 +265,19 @@ export class QuotaFeed {
     return this.cadence.get(provider) ?? INITIAL_CADENCE_STATE;
   }
 
-  private async runCheck(provider: string, mode: CheckMode): Promise<CheckOutcome> {
+  private async runCheck(provider: string, mode: CheckMode, signal: AbortSignal): Promise<CheckOutcome> {
     const { store, poll } = this.deps;
+    const aborted: CheckOutcome = { provider, fetched: false, reason: 'aborted' };
 
     // Cheap pre-check without the lease.
     const pre = isDue(this.now().getTime(), this.stateOf(provider), fileView(await store.readEntry(provider)), poll, mode);
+    if (signal.aborted) return aborted;
     if (!pre.due) return { provider, fetched: false, reason: pre.reason };
 
-    const signal = this.abortController.signal;
     const leased = await store.withLease<CheckOutcome>(async () => {
       // Authoritative re-check under the lease.
       const entry = await store.readEntry(provider);
+      if (signal.aborted) return aborted;
       const nowMs = this.now().getTime();
       const decision = isDue(nowMs, this.stateOf(provider), fileView(entry), poll, mode);
       if (!decision.due) return { provider, fetched: false, reason: decision.reason };
@@ -271,7 +287,7 @@ export class QuotaFeed {
       await store.updateProvider(provider, (cur) => ({ ...(cur ?? emptyEntry()), last_attempt_at: attemptIso }));
 
       const { result, retried401 } = await this.fetchWithRetry(provider, signal);
-      if (signal.aborted) return { provider, fetched: false, reason: 'aborted' };
+      if (signal.aborted) return aborted;
 
       const doneMs = this.now().getTime();
       if (result.ok) {
@@ -320,13 +336,17 @@ export class QuotaFeed {
     result: UsageResult | { ok: false; kind: 'no_token'; retryAfterS?: undefined };
     retried401: boolean;
   }> {
+    // Once aborted the caller ignores the result; only the request matters.
+    const cancelled: UsageResult = { ok: false, kind: 'network' };
     const token = await this.deps.getToken(provider);
+    if (signal.aborted) return { result: cancelled, retried401: false };
     if (!token) return { result: { ok: false, kind: 'no_token' }, retried401: false };
     const first = await this.fetchUsage(token, { signal, now: this.now });
     if (first.ok || first.kind !== 'unauthorized') return { result: first, retried401: false };
 
     // One immediate retry with a re-read (refreshed) token.
     const token2 = await this.deps.getToken(provider);
+    if (signal.aborted) return { result: cancelled, retried401: true };
     if (!token2) return { result: { ok: false, kind: 'no_token' }, retried401: true };
     return { result: await this.fetchUsage(token2, { signal, now: this.now }), retried401: true };
   }

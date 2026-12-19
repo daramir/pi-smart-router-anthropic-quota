@@ -50,6 +50,7 @@ function harness(opts: {
   results?: UsageResult[];
   tokens?: (string | undefined)[];
   providers?: string[];
+  getToken?: QuotaFeedDeps['getToken'];
   fetchUsage?: QuotaFeedDeps['fetchUsage'];
 } = {}): Harness {
   const clock = opts.clock ?? { t: T0 };
@@ -65,7 +66,9 @@ function harness(opts: {
       store,
       poll: CFG,
       now,
-      getToken: async () => (tokens.length ? tokens[Math.min(tokenIdx++, tokens.length - 1)] : 'fake-oauth-token'),
+      getToken:
+        opts.getToken ??
+        (async () => (tokens.length ? tokens[Math.min(tokenIdx++, tokens.length - 1)] : 'fake-oauth-token')),
       fetchUsage:
         opts.fetchUsage ??
         (async (token) => {
@@ -249,17 +252,20 @@ describe('concurrency', () => {
     const clock = { t: T0 };
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
+    let started!: () => void;
+    const fetching = new Promise<void>((r) => (started = r));
     const a = harness({
       pid: 1,
       clock,
       fetchUsage: async () => {
+        started();
         await gate;
         return OK;
       },
     });
     const b = harness({ pid: 2, clock });
     const aRun = a.feed.checkAll('bootstrap');
-    await new Promise((r) => setTimeout(r, 30)); // a holds the lease inside fetch
+    await fetching; // a holds the lease inside fetch
     for (let i = 0; i < 5; i++) b.feed.noteTurnEnd();
     const [bOut] = await b.feed.checkAll('bootstrap');
     // b's pre-check sees a's last_attempt_at (written before the fetch) → floor.
@@ -311,19 +317,75 @@ describe('deadline and shutdown', () => {
   });
 
   it('abort during fetch → no result written, attempt still recorded, lease released', async () => {
+    let started!: () => void;
+    const fetching = new Promise<void>((r) => (started = r));
     const h = harness({
       fetchUsage: (_token, opts) =>
         new Promise((resolve) => {
           opts.signal!.addEventListener('abort', () => resolve({ ok: false, kind: 'network' }));
+          started();
         }),
     });
     const run = h.feed.checkAll('bootstrap');
-    await new Promise((r) => setTimeout(r, 20));
+    await fetching;
     h.feed.abort();
     expect((await run)[0]).toMatchObject({ fetched: false, reason: 'aborted' });
     const e = await h.store.readEntry('anthropic');
     expect(e).toMatchObject({ last_attempt_at: '2026-11-14T12:00:00.000Z', fetched_at: null, backoff_until: null });
     expect(await h.store.withLease(async () => 'free')).toEqual({ acquired: true, value: 'free' });
+  });
+
+  it('abort before the fetch starts → no token read, no fetch, no attempt recorded', async () => {
+    const h = harness();
+    const run = h.feed.checkAll('bootstrap');
+    h.feed.abort();
+    expect((await run)[0]).toEqual({ provider: 'anthropic', fetched: false, reason: 'aborted' });
+    expect(h.calls).toEqual([]);
+    expect(await h.store.readEntry('anthropic')).toBeUndefined();
+  });
+
+  it('abort while the token is read → the usage endpoint is not called', async () => {
+    let tokenRead!: () => void;
+    const reading = new Promise<void>((r) => (tokenRead = r));
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const h = harness({
+      getToken: async () => {
+        tokenRead();
+        await gate;
+        return 'fake-oauth-token';
+      },
+    });
+    const run = h.feed.checkAll('bootstrap');
+    await reading;
+    h.feed.abort();
+    release();
+    expect((await run)[0]).toMatchObject({ fetched: false, reason: 'aborted' });
+    expect(h.calls).toEqual([]);
+  });
+
+  it('abort drops a queued follow-up check; a check made afterwards runs', async () => {
+    let started!: () => void;
+    const fetching = new Promise<void>((r) => (started = r));
+    let fetches = 0;
+    const h = harness({
+      fetchUsage: (_token, opts) => {
+        fetches++;
+        if (fetches > 1) return Promise.resolve(OK);
+        started();
+        return new Promise((resolve) => {
+          opts.signal!.addEventListener('abort', () => resolve({ ok: false, kind: 'network' }));
+        });
+      },
+    });
+    const first = h.feed.check('anthropic', 'bootstrap');
+    await fetching;
+    const followUp = h.feed.check('anthropic', 'force');
+    h.feed.abort();
+    expect(await first).toMatchObject({ fetched: false, reason: 'aborted' });
+    expect(await followUp).toMatchObject({ fetched: false, reason: 'aborted' });
+    expect(fetches).toBe(1);
+    expect(await h.feed.check('anthropic', 'force')).toMatchObject({ fetched: true, ok: true });
   });
 
   it('setProviders drops counters for removed providers', async () => {

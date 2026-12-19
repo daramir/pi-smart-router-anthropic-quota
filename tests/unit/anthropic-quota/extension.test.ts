@@ -7,7 +7,7 @@ import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerAnthropicQuotaExtension, EVENT_LOCK_HINT, EVENT_UPDATED } from '../../../.pi/extensions/anthropic-quota/runtime.js';
 import type { UsageResult } from '../../../src/infrastructure/quota-feed/anthropic-usage-client.js';
@@ -239,9 +239,10 @@ describe('enabled', () => {
     s.pi.events.emit(EVENT_LOCK_HINT, { provider: 'openrouter', until: T0 + 3_600_000 });
     s.pi.events.emit(EVENT_LOCK_HINT, 'junk');
     s.pi.events.emit(EVENT_LOCK_HINT, { provider: 'anthropic', until: '2026-11-14T13:00:00Z' });
-    await new Promise((r) => setTimeout(r, 50));
-    const e = (await s.state.active!.feed.status('anthropic')).entry!;
-    expect(e).toMatchObject({ status: 'rate_limited', backoff_until: '2026-11-14T13:00:00.000Z' });
+    await vi.waitFor(async () => {
+      const { entry } = await s.state.active!.feed.status('anthropic');
+      expect(entry).toMatchObject({ status: 'rate_limited', backoff_until: '2026-11-14T13:00:00.000Z' });
+    });
   });
 
   it('no subscription provider → status explains how to log in', async () => {
@@ -263,21 +264,24 @@ describe('enabled', () => {
   it('session_shutdown aborts an in-flight fetch', async () => {
     const f = fakePi();
     let aborted = false;
+    let started!: () => void;
+    const fetching = new Promise<void>((r) => (started = r));
     const state = registerAnthropicQuotaExtension(f.pi as never, {
       getAgentDir: () => agentDir,
       now: () => new Date(T0),
       writerVersion: 'test',
       fetchUsage: (_t, opts) =>
-        new Promise((resolve) =>
+        new Promise((resolve) => {
           opts.signal!.addEventListener('abort', () => {
             aborted = true;
             resolve({ ok: false, kind: 'network' });
-          }),
-        ),
+          });
+          started();
+        }),
     });
     const ctx = fakeCtx(agentDir, []);
     await f.fire('session_start', {}, ctx);
-    await new Promise((r) => setTimeout(r, 30));
+    await fetching;
     await f.fire('session_shutdown', {}, ctx);
     expect(aborted).toBe(true);
     expect(state.active).not.toBeNull();
