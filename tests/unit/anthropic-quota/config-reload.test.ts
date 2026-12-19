@@ -193,17 +193,59 @@ describe('config edits rebuild the fleet on the next routed turn', () => {
     expect(s.runtime.streamDeps.quotaFailure).toBeNull();
   });
 
-  it('shows the new composition warnings once', async () => {
+  it('shows the problems of an edited config once', async () => {
     write(globalPath(), { version: 1 });
     const s = await session();
 
-    write(globalPath(), { version: 1, tier_selection: { mode: 'quality_cost' } });
+    write(globalPath(), { version: 1, pricing: { soft_limit: { enabled: true } } });
     await s.turn();
     await s.turn();
-
     expect(s.notify.mock.calls).toEqual([
-      ['smart-router: tier_selection.mode "quality_cost" is not implemented yet; using cheapest', 'warning'],
+      [expect.stringContaining('soft_limit is enabled without tiered_pricing'), 'warning'],
     ]);
+
+    // An edit that breaks the file turns the features off: say so.
+    s.notify.mockClear();
+    write(globalPath(), { version: 1, no_such_key: true });
+    await s.turn();
+    await s.turn();
+    expect(s.runtime.userConfig).toBeNull();
+    expect(s.notify.mock.calls).toEqual([[expect.stringContaining('invalid config'), 'warning']]);
+  });
+
+  it('a reload does not touch the session_start context again', async () => {
+    write(globalPath(), { version: 1 });
+    const runtime = runtimeFor(registry());
+    let stale = false;
+    const binding = createRoutingFeaturesBinding({ getAgentDir: () => agentDir, log: () => {} });
+    binding.loadForSession(runtime, {
+      cwd: projectDir,
+      isProjectTrusted: () => {
+        if (stale) throw new Error('stale context');
+        return false;
+      },
+    });
+    await rebuildFleet(runtime, pi, projectDir);
+    stale = true;
+
+    write(globalPath(), { version: 1, anthropic_quota: { enabled: true } });
+    await ensureFleetFresh(runtime, pi, projectDir);
+    expect(runtime.userConfig?.anthropic_quota.enabled).toBe(true);
+  });
+
+  it('a context that throws at session_start leaves upstream routing', () => {
+    write(globalPath(), { version: 1, anthropic_quota: { enabled: true } });
+    const runtime = runtimeFor(registry());
+    const binding = createRoutingFeaturesBinding({ getAgentDir: () => agentDir, log: () => {} });
+    const ctx = {
+      cwd: projectDir,
+      isProjectTrusted: () => {
+        throw new Error('stale context');
+      },
+    };
+    expect(binding.loadForSession(runtime, ctx)).toEqual([]);
+    expect(runtime.streamDeps.requestView).toBeNull();
+    expect(runtime.userConfigWatch).toBeUndefined();
   });
 
   it('an invalid edit falls back like session_start, and fixing it recovers', async () => {

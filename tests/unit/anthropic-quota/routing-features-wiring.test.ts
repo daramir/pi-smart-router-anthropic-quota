@@ -178,11 +178,10 @@ describe('routing features wiring at session_start', () => {
   });
 
   it('shows each composition warning once per session_start', async () => {
-    globalConfig({ version: 1, tier_selection: { mode: 'quality_cost' } });
     const s = setup();
+    vi.spyOn(s.binding, 'loadForSession').mockReturnValue(['a composition problem']);
     await s.start();
-    const shown = s.warnings();
-    expect(shown).toEqual(['smart-router: tier_selection.mode "quality_cost" is not implemented yet; using cheapest']);
+    expect(s.warnings()).toEqual(['smart-router: a composition problem']);
 
     s.notify.mockClear();
     await s.start();
@@ -200,12 +199,11 @@ describe('routing features wiring at session_start', () => {
   });
 
   it('no UI: warnings are not shown', async () => {
-    globalConfig({ version: 1, tier_selection: { mode: 'quality_cost' } });
     const s = setup();
+    vi.spyOn(s.binding, 'loadForSession').mockReturnValue(['a composition problem']);
     (s.ctx as { hasUI: boolean }).hasUI = false;
     await s.start();
     expect(s.warnings()).toEqual([]);
-    expect(s.runtime.routingFeatures?.warnings).toHaveLength(1);
   });
 
   it('project config applies only when the project is trusted', async () => {

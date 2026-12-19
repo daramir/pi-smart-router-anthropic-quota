@@ -28,7 +28,7 @@ import {
   type QuotaSnapshotPort,
 } from '../../../src/index.js';
 
-import type { QuotaFailureHandling, SmartRouterRuntime } from './types.js';
+import type { QuotaFailureHandling, SmartRouterRuntime, UserConfigWatch } from './types.js';
 
 export interface RoutingFeaturesDeps {
   readonly getAgentDir: () => string;
@@ -94,42 +94,67 @@ export function createRoutingFeaturesBinding(deps: RoutingFeaturesDeps): Routing
     });
   };
 
-  const binding: RoutingFeaturesBinding = {
+  const loadConfig = (
+    runtime: SmartRouterRuntime,
+    files: Parameters<typeof loadUserConfig>[0],
+  ): { readonly loader: readonly string[]; readonly features: readonly string[] } => {
+    try {
+      const loaded = loadUserConfig(files);
+      const features = composeRoutingFeatures(loaded.config, {
+        catalog: () => runtime.priceCatalog,
+        quotaSnapshot,
+        onDuplicateModelId,
+      });
+      runtime.userConfig = loaded.config;
+      runtime.userConfigSources = loaded.sources;
+      runtime.routingFeatures = features;
+      runtime.streamDeps.requestView = features.requestView;
+      runtime.streamDeps.quotaFailure = quotaFailureHandling(runtime);
+      return { loader: loaded.warnings, features: features.warnings };
+    } catch (error) {
+      disableFeatures(runtime, error);
+      return { loader: [], features: [] };
+    }
+  };
+
+  /** Fail open to upstream routing; a config problem must not break the session. */
+  const disableFeatures = (runtime: SmartRouterRuntime, error: unknown): void => {
+    runtime.userConfig = null;
+    runtime.userConfigSources = [];
+    runtime.routingFeatures = composeRoutingFeatures(null);
+    runtime.streamDeps.requestView = null;
+    runtime.streamDeps.quotaFailure = null;
+    log(`[smart-router] routing features disabled: ${error instanceof Error ? error.name : 'error'}`);
+  };
+
+  return {
     quotaSnapshot,
     quotaHints,
     loadForSession(runtime, ctx) {
-      const files = { agentDir: deps.getAgentDir(), cwd: ctx.cwd, trusted: ctx.isProjectTrusted() };
-      // Taken before the read, so a write during the load is seen next turn.
-      runtime.userConfigWatch = {
-        current: () => userConfigFingerprint(files),
-        loaded: userConfigFingerprint(files),
-        reload: () => binding.loadForSession(runtime, ctx),
-      };
+      let files: Parameters<typeof loadUserConfig>[0];
       try {
-        const loaded = loadUserConfig(files);
-        runtime.userConfig = loaded.config;
-        runtime.userConfigSources = loaded.sources;
-        runtime.routingFeatures = composeRoutingFeatures(loaded.config, {
-          catalog: () => runtime.priceCatalog,
-          quotaSnapshot,
-          onDuplicateModelId,
-        });
-        runtime.streamDeps.requestView = runtime.routingFeatures.requestView;
-        runtime.streamDeps.quotaFailure = quotaFailureHandling(runtime);
-        return runtime.routingFeatures.warnings;
+        // Read once per session: pi rejects calls on a context it has replaced.
+        files = { agentDir: deps.getAgentDir(), cwd: ctx.cwd, trusted: ctx.isProjectTrusted() };
       } catch (error) {
-        // Fail open to upstream routing; a config problem must not break the session.
-        runtime.userConfig = null;
-        runtime.userConfigSources = [];
-        runtime.routingFeatures = composeRoutingFeatures(null);
-        runtime.streamDeps.requestView = null;
-        runtime.streamDeps.quotaFailure = null;
-        log(`[smart-router] routing features disabled: ${error instanceof Error ? error.name : 'error'}`);
+        delete runtime.userConfigWatch;
+        disableFeatures(runtime, error);
         return [];
       }
+      const watch: UserConfigWatch = {
+        current: () => userConfigFingerprint(files),
+        // Taken before the read, so a write during the load is seen next turn.
+        loaded: userConfigFingerprint(files),
+        reload: () => {
+          runtime.userConfigWatch = { ...watch, loaded: userConfigFingerprint(files) };
+          const warnings = loadConfig(runtime, files);
+          return [...warnings.loader, ...warnings.features];
+        },
+      };
+      runtime.userConfigWatch = watch;
+      // The quota feed shows the loader's own warnings at session start.
+      return loadConfig(runtime, files).features;
     },
   };
-  return binding;
 }
 
 export interface QuotaFailureHandlingDeps {
