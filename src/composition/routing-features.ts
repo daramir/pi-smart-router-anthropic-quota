@@ -129,6 +129,10 @@ export function composeRoutingFeatures(
     }
   }
 
+  if (config.calibration_log.enabled) {
+    warnings.push('calibration_log is not implemented yet; ignored');
+  }
+
   const fleetFilters: FleetFilter[] = [];
   if (config.pricing.soft_limit.enabled) {
     fleetFilters.push(

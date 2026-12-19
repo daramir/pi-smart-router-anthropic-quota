@@ -72,6 +72,11 @@ describe('composeRoutingFeatures', () => {
     expect(f.warnings).toEqual([expect.stringContaining('no quota snapshot')]);
   });
 
+  it('calibration_log, which nothing reads yet, gives a warning', () => {
+    const f = composeRoutingFeatures(cfg({ calibration_log: { enabled: true } }));
+    expect(f.warnings).toEqual([expect.stringContaining('calibration_log is not implemented yet')]);
+  });
+
   it('tier selection: ports only for what the config turns on', () => {
     const rule = { match: 'a/b', also_eligible: [{ tier: 'economical-cloud', when: { max_quota_multiplier: 0.25 } }] };
     const portsOf = (patch: Record<string, unknown>) => composeRoutingFeatures(cfg(patch)).tierSelectionPorts;
