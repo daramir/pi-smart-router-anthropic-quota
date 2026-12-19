@@ -139,7 +139,7 @@ export async function discoverSubscriptionProviders(opts: DiscoveryOptions): Pro
   const collisions = new Map([...byId].filter(([, ps]) => ps.length > 1));
   if (collisions.size > 0) {
     warnings.push(
-      `${collisions.size} model id(s) are offered by more than one subscription provider (${[...collisions.keys()].slice(0, 3).join(', ')}${collisions.size > 3 ? ', …' : ''}); the router prices them with the higher usage`,
+      `${collisions.size} model id(s) are offered by more than one subscription provider (${[...collisions.keys()].slice(0, 3).join(', ')}${collisions.size > 3 ? ', …' : ''}); the router uses and prices the first of these providers in its fleet`,
     );
   }
 
