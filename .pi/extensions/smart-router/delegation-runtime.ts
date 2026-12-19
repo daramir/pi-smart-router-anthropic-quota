@@ -122,8 +122,12 @@ export async function resolveDelegationOptions(
     maxTokens = headroom.maxTokens;
   }
 
+  const picked = pickDelegationCallerOptions(callerOptions);
+  // A per-model user override turned thinking off: drop the session level too.
+  if (reasoning?.thinkingOff) delete picked.reasoning;
+
   return {
-    ...pickDelegationCallerOptions(callerOptions),
+    ...picked,
     ...(auth.apiKey !== undefined ? { apiKey: auth.apiKey } : {}),
     ...(auth.headers !== undefined ? { headers: auth.headers } : {}),
     ...(mergedEnv !== undefined ? { env: mergedEnv } : {}),

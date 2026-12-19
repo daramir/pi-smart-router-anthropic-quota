@@ -166,3 +166,24 @@ describe('SoftLimitFilter', () => {
     expect(filter.filter([multi], ctx(45_001)).map((m) => m.id)).toEqual(['multi']); // last resort
   });
 });
+
+describe('soft limit from a user override', () => {
+  const limited = (m: ModelProfile, soft_max_input_tokens: number): ModelProfile => ({
+    ...m,
+    routing: { soft_max_input_tokens },
+  });
+  const kept = (f: SoftLimitFilter, m: ModelProfile, tokens: number) =>
+    f.filter([m, m.tier === 'economical-cloud' ? DEEPSEEK : OPUS], ctx(tokens)).includes(m);
+
+  it('beats the derived limit in both directions', () => {
+    expect(kept(filter, limited(HAiku, 40_000), 50_000)).toBe(false);
+    expect(kept(filter, limited(HAiku, 150_000), 120_000)).toBe(true);
+  });
+
+  it('applies to a model without price tiers, and with from_price_tiers off', () => {
+    const limitedSonnet = limited(model('flat', 'frontier-cloud', undefined), 40_000);
+    expect(kept(filter, limitedSonnet, 40_000)).toBe(true);
+    expect(kept(filter, limitedSonnet, 40_001)).toBe(false);
+    expect(kept(noDerived, limitedSonnet, 40_001)).toBe(false);
+  });
+});

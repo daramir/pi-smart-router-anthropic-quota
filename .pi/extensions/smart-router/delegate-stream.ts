@@ -12,6 +12,8 @@ import {
 import {
   parseAssistantMessageError,
   extractUsageActuals,
+  THINKING_OFF,
+  isThinkingOff,
   resolveAdaptiveReasoning,
   DEGENERATE_OUTPUT_ERROR_CODE,
   isDegenerateOutput,
@@ -370,7 +372,7 @@ export async function delegateWithOutcome(
   /** Turn/routing signals for adaptive reasoning (SP-245, #166). */
   reasoningSignal?: AdaptiveReasoningSignal,
 ): Promise<PipedDelegatedStreamResult | DelegatedStreamResult> {
-  const reasoning = reasoningSignal
+  const adaptive = reasoningSignal
     ? resolveAdaptiveReasoning(
         targetModel,
         reasoningSignal,
@@ -389,6 +391,7 @@ export async function delegateWithOutcome(
           : undefined,
       )
     : undefined;
+  const reasoning = isThinkingOff(deps.fleet, targetModel) ? THINKING_OFF : adaptive;
 
   // SP-246 (#166): reasoning telemetry (requested / applied / reason code).
   // Fail open — telemetry must never fail the route.

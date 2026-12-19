@@ -1,11 +1,12 @@
 /**
  * Soft limit fleet filter.
  *
- * Drops models whose derived soft input-token limit is exceeded by the
- * request's estimated input tokens, unless the model is the last healthy
- * model of its native tier (`soft_limit_kept_last_resort`).
+ * Drops models whose soft input-token limit is exceeded by the request's
+ * estimated input tokens, unless the model is the last healthy model of its
+ * native tier (`soft_limit_kept_last_resort`).
  *
- * Derived limit only (no override): `floor(margin × min(cost_tiers.input_tokens_above))`.
+ * The limit is `routing.soft_max_input_tokens` (a user override) or, without
+ * one, `floor(margin × min(cost_tiers.input_tokens_above))`.
  */
 
 import { costTiersOf } from '../../pricing/pipeline/types.js';
@@ -24,6 +25,8 @@ function estimatedInputTokens(request: RoutingRequest): number {
 }
 
 function computeSoftMax(model: ModelProfile, options: SoftLimitFilterOptions): number | undefined {
+  const override = model.routing?.soft_max_input_tokens;
+  if (override !== undefined) return override;
   if (!options.fromPriceTiers) return undefined;
   const tiers = costTiersOf(model);
   if (!tiers || tiers.length === 0) return undefined;

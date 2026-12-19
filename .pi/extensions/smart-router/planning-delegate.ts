@@ -23,6 +23,8 @@ import {
 } from '@earendil-works/pi-ai/compat';
 
 import {
+  THINKING_OFF,
+  isThinkingOff,
   resolveAdaptiveReasoning,
   DEFAULT_PLANNING_DELEGATE_CONFIG,
   createPlanningDelegateObservability,
@@ -196,7 +198,7 @@ export async function defaultSpawnPlanningDelegate(
     // policy resolves at least `medium` for planning turns (explicit operator
     // /thinking floors still win inside the policy). SP-246: honor the
     // operator enable/disable + floor/ceiling knobs.
-    const reasoning = resolveAdaptiveReasoning(
+    const adaptive = resolveAdaptiveReasoning(
       frontierModel,
       { turnType: 'planning' },
       options?.reasoning,
@@ -212,6 +214,7 @@ export async function defaultSpawnPlanningDelegate(
           }
         : undefined,
     );
+    const reasoning = isThinkingOff(deps.fleet, frontierModel) ? THINKING_OFF : adaptive;
     const result = await collectDelegatedStream(
       frontierModel,
       compressedContext,

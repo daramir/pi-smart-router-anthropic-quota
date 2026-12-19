@@ -128,14 +128,35 @@ export const ModelPerformanceSchema = z.object({
   cache_friendly: z.boolean().optional(),
 });
 
+export const CostTierSchema = z.object({
+  input_tokens_above: z.number(),
+  avg_per_1m: z.number(),
+});
+
 export const ModelPricingSchema = z.object({
   registry_key: z.string().optional(),
   fallback_cost_per_1m: z.number(),
+  cost_tiers: z.array(CostTierSchema).optional(),
 });
 
 export const ModelLimitsSchema = z.object({
   max_input_tokens: z.number().int().positive().optional(),
   max_output_tokens: z.number().int().positive().optional(),
+});
+
+export const ModelRoutingHintsSchema = z.object({
+  quality_bias: z.number().min(-1).max(1).optional(),
+  soft_max_input_tokens: z.number().int().positive().optional(),
+  flags: z.object({ no_thinking: z.boolean().optional() }).optional(),
+  also_eligible: z
+    .array(
+      z.object({
+        tier: TierSchema,
+        when: z.object({ max_quota_multiplier: z.number().gt(0).lte(1) }),
+      }),
+    )
+    .optional(),
+  override_rules: z.array(z.string()).optional(),
 });
 
 export const ModelProfileSchema = z.object({
@@ -148,6 +169,7 @@ export const ModelProfileSchema = z.object({
   pricing: ModelPricingSchema,
   limits: ModelLimitsSchema.optional(),
   healthy: z.boolean().optional(),
+  routing: ModelRoutingHintsSchema.optional(),
 });
 
 /** Zod-validated model profile — aligned with {@link ModelProfile} in entities.ts. */

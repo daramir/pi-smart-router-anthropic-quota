@@ -1015,8 +1015,7 @@ describe('cost tiers carried through mapper', () => {
       }),
     );
 
-    // Cast to read the structural field (not yet in ModelPricing schema)
-    const pricing = profile.pricing as { cost_tiers?: { input_tokens_above: number; avg_per_1m: number }[] };
+    const pricing = profile.pricing;
     expect(pricing.cost_tiers).toHaveLength(1);
     expect(pricing.cost_tiers![0]).toEqual({
       input_tokens_above: 100_000,
@@ -1054,7 +1053,7 @@ describe('cost tiers carried through mapper', () => {
         },
       }),
     );
-    const pricing = profile.pricing as { cost_tiers?: { input_tokens_above: number; avg_per_1m: number }[] };
+    const pricing = profile.pricing;
     expect(pricing.cost_tiers).toHaveLength(1);
     expect(pricing.cost_tiers![0]).toEqual({
       input_tokens_above: 200_000,
@@ -1094,7 +1093,7 @@ describe('cost tiers carried through mapper', () => {
         },
       }),
     );
-    const pricing = profile.pricing as { cost_tiers?: { input_tokens_above: number; avg_per_1m: number }[] };
+    const pricing = profile.pricing;
     expect(pricing.cost_tiers).toHaveLength(1);
     expect(pricing.cost_tiers![0]).toEqual({ input_tokens_above: 0, avg_per_1m: 3 });
   });

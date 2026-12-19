@@ -153,6 +153,12 @@ export interface ModelPerformance {
   readonly cache_friendly?: boolean | undefined;
 }
 
+/** One context-size price break, mirroring pi's `cost.tiers`. */
+export interface CostTier {
+  readonly input_tokens_above: number;
+  readonly avg_per_1m: number;
+}
+
 export interface ModelPricing {
   readonly registry_key?: string | undefined;
   /** Per-token API/catalog fallback USD per 1M tokens. */
@@ -162,6 +168,8 @@ export interface ModelPricing {
    * Used for frugality scoring and telemetry when set; does not replace API billing rates.
    */
   readonly quota_cost_per_1m?: number | undefined;
+  /** Context-size price breaks; absent when the model has one flat rate. */
+  readonly cost_tiers?: readonly CostTier[] | undefined;
 }
 
 /** Rolling subscription quota window position (SP-148, #78). */
@@ -180,6 +188,24 @@ export interface ModelLimits {
   readonly max_output_tokens?: number | undefined;
 }
 
+/** An extra tier a model may serve while its quota multiplier is low enough. */
+export interface ExtraTierEligibility {
+  readonly tier: Tier;
+  readonly when: { readonly max_quota_multiplier: number };
+}
+
+/** Optional routing hints, set by user model overrides. Absent by default. */
+export interface ModelRoutingHints {
+  /** Added to the capability score by quality-aware selection. */
+  readonly quality_bias?: number | undefined;
+  /** Soft input limit; wins over a limit derived from `pricing.cost_tiers`. */
+  readonly soft_max_input_tokens?: number | undefined;
+  readonly flags?: { readonly no_thinking?: boolean | undefined } | undefined;
+  readonly also_eligible?: readonly ExtraTierEligibility[] | undefined;
+  /** `match` patterns of the override rules that applied, in order. */
+  readonly override_rules?: readonly string[] | undefined;
+}
+
 export interface ModelProfile {
   readonly id: string;
   readonly tier: Tier;
@@ -190,6 +216,7 @@ export interface ModelProfile {
   readonly pricing: ModelPricing;
   readonly limits?: ModelLimits | undefined;
   readonly healthy?: boolean | undefined;
+  readonly routing?: ModelRoutingHints | undefined;
 }
 
 // ─── RoutingDecision ─────────────────────────────────────────────────────────

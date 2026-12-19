@@ -6,7 +6,7 @@
  * the projected fleet (channel A) and the `QuotedPriceResolver` (channel B).
  */
 
-import type { ModelPricing, ModelProfile, PriceSource } from '../../types/index.js';
+import type { CostTier, ModelProfile, PriceSource } from '../../types/index.js';
 
 export interface PriceContext {
   readonly now: Date;
@@ -58,24 +58,10 @@ export interface PricingPipeline {
   quoteFleet(fleet: readonly ModelProfile[], ctx: PriceContext): ReadonlyMap<string, PriceQuote>;
 }
 
-// ─── Forward-compatible profile fields (not yet in the schema) ───────────────
-
-/** One context-size price break, mirroring pi's `cost.tiers`. */
-export interface CostTier {
-  readonly input_tokens_above: number;
-  readonly avg_per_1m: number;
-}
-
-/**
- * Optional pricing fields this plan adds to `ModelPricing`. Read structurally,
- * so the pipeline works whether or not `ModelPricing` declares them yet.
- */
-export interface ModelPricingWithTiers extends ModelPricing {
-  readonly cost_tiers?: readonly CostTier[] | undefined;
-}
+export type { CostTier };
 
 export function costTiersOf(model: ModelProfile): readonly CostTier[] | undefined {
-  return (model.pricing as ModelPricingWithTiers).cost_tiers;
+  return model.pricing.cost_tiers;
 }
 
 // ─── Helpers for stages ─────────────────────────────────────────────────────

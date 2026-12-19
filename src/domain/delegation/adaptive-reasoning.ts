@@ -64,6 +64,7 @@ export const CONCISENESS_SUFFIX =
 
 /** Reason codes for the adaptive reasoning decision (telemetry in SP-246). */export type AdaptiveReasoningReasonCode =
   | 'adaptive_reasoning_disabled'
+  | 'thinking_disabled_by_override'
   | 'reasoning_unsupported'
   | 'no_policy_signal'
   | 'turn_envelope_tool_result'
@@ -96,6 +97,32 @@ export interface AdaptiveReasoningResult {
   readonly reasonCode: AdaptiveReasoningReasonCode;
   /** True when a light conciseness suffix should be appended to the prompt. */
   readonly concisenessHint: boolean;
+  /** True → send no thinking level at all, dropping the caller's. */
+  readonly thinkingOff?: boolean;
+}
+
+/** Result for a model whose user override sets `flags.no_thinking`. */
+export const THINKING_OFF: AdaptiveReasoningResult = Object.freeze({
+  reasoning: undefined,
+  reasonCode: 'thinking_disabled_by_override',
+  concisenessHint: false,
+  thinkingOff: true,
+});
+
+/**
+ * Whether the user turned thinking off for this model. Unlike the adaptive
+ * policy, this per-model choice also beats the session's `/thinking` level.
+ */
+export function isThinkingOff(
+  fleet: readonly ModelProfile[],
+  model: Pick<Model<Api>, 'id' | 'provider'>,
+): boolean {
+  return fleet.some(
+    (p) =>
+      p.id === model.id &&
+      p.provider === model.provider &&
+      p.routing?.flags?.no_thinking === true,
+  );
 }
 
 /**

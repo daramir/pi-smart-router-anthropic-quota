@@ -194,7 +194,9 @@ export { mapFleetFromRegistry } from './config/pi-model-mapper.js';
 
 // Domain — delegation
 export {
+  THINKING_OFF,
   applyConcisenessHint,
+  isThinkingOff,
   resolveAdaptiveReasoning,
   type AdaptiveReasoningResult,
   type AdaptiveReasoningSignal,
@@ -371,6 +373,7 @@ export {
   DEFAULT_USER_CONFIG,
   UserConfigSchema,
   type AnthropicQuotaUserConfig,
+  type ModelOverrideRule,
   type UserConfig,
 } from './domain/types/user-config.js';
 export {
@@ -380,6 +383,7 @@ export {
   userConfigFingerprint,
   type LoadedUserConfig,
 } from './config/user-config-loader.js';
+export { applyModelOverrides } from './config/apply-model-overrides.js';
 export {
   familyOf,
   quotaEntryHasData,

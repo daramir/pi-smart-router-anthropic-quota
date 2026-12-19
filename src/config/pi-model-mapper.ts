@@ -30,8 +30,8 @@ import { fileURLToPath } from 'node:url';
 
 import { z } from 'zod';
 
-import type { CostTier } from '../domain/pricing/pipeline/types.js';
 import type {
+  CostTier,
   ModelCapabilities,
   ModelLimits,
   ModelPerformance,
@@ -50,8 +50,11 @@ export const DEFAULT_BENCHMARK_PROFILES_PATH = fileURLToPath(
   new URL('../../config/benchmark-profiles.json', import.meta.url),
 );
 
-/** Whether HyDRA capabilities came from the ingest artifact (or alias) vs regex defaults. */
-export type CapabilitySource = 'benchmark' | 'pattern_default';
+/** Whether HyDRA capabilities came from the ingest artifact (or alias), regex defaults or a user override. */
+export type CapabilitySource = NativeCapabilitySource | 'override';
+
+/** Provenance the mapper itself can assign, before user overrides. */
+export type NativeCapabilitySource = 'benchmark' | 'pattern_default';
 
 /** ModelProfile plus operator-visible capability provenance (SP-174). */
 export interface MappedModelProfile extends ModelProfile {
@@ -249,7 +252,7 @@ export function scaleBenchmarkCapabilitiesToFamily(
  * Whether capabilities for this model id resolve from the benchmark artifact
  * (direct row or fleet alias) vs pattern/family defaults.
  */
-export function getCapabilitySource(modelId: string): CapabilitySource {
+export function getCapabilitySource(modelId: string): NativeCapabilitySource {
   return lookupBenchmarkCapabilities(modelId) !== undefined ? 'benchmark' : 'pattern_default';
 }
 
@@ -612,7 +615,7 @@ function buildProfile(
     ...(defaults.pricing.quota_cost_per_1m !== undefined
       ? { quota_cost_per_1m: defaults.pricing.quota_cost_per_1m }
       : {}),
-  } as ModelProfile['pricing'];
+  };
 
   const profile: MappedModelProfile = {
     id: input.id,

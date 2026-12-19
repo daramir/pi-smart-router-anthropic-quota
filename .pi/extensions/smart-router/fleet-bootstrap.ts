@@ -6,6 +6,7 @@ import {
 } from '@earendil-works/pi-coding-agent';
 
 import {
+  applyModelOverrides,
   mapFleetFromRegistry,
   DEFAULT_OPERATOR_CONFIG,
   resolveOperatorConfigFromEnv,
@@ -30,6 +31,7 @@ import type {
   ModelProfile,
   PriceCatalog,
   QuotaWindowPosition,
+  ModelOverrideRule,
   OperatorConfig,
   StorePort,
   GatewayDispatchOptions,
@@ -98,6 +100,8 @@ export interface ScopedSettingsReader {
 
 export interface DiscoverFleetDeps {
   settingsFactory?: (cwd: string) => ScopedSettingsReader;
+  /** The user's `model_overrides`; omitted → profiles as mapped. */
+  modelOverrides?: readonly ModelOverrideRule[];
 }
 
 /** Footer label for the last model that successfully served a delegated stream. */
@@ -220,7 +224,9 @@ export async function discoverFleet(
 
   const mappedFleet = mapFleetFromRegistry(registryModelsToFleetInput(models));
   const catalog = await store.getPriceCatalog();
-  const fleet = applyCatalogPricesToFleet(mappedFleet, catalog);
+  const priced = applyCatalogPricesToFleet(mappedFleet, catalog);
+  const overrides = deps?.modelOverrides ?? [];
+  const fleet = overrides.length > 0 ? [...applyModelOverrides(priced, overrides)] : priced;
 
   return { fleet, catalog };
 }
@@ -312,7 +318,7 @@ export async function rebuildFleet(
     runtime.fleetMode,
     cwd,
     runtime.store,
-    deps,
+    { ...deps, modelOverrides: runtime.userConfig?.model_overrides ?? [] },
   );
   runtime.priceCatalog = catalog;
   runtime.fleetScopeFingerprint = fingerprint;
