@@ -107,6 +107,28 @@ function readLayer(
   return { raw, source: { layer, path, mtimeMs } };
 }
 
+/**
+ * `path:mtime` for every config file `loadUserConfig` would read, `path:-`
+ * when it is absent or cannot be stat'ed. Any change to it (an edit, a new
+ * file, a deleted one) means the config has to be loaded again.
+ */
+export function userConfigFingerprint(
+  opts: Pick<LoadUserConfigOptions, 'agentDir' | 'cwd' | 'trusted' | 'stat'>,
+): string {
+  const stat = opts.stat ?? ((p: string) => statSync(p));
+  const paths = [globalUserConfigPath(opts.agentDir)];
+  if (opts.trusted) paths.push(projectUserConfigPath(opts.cwd));
+  return paths
+    .map((path) => {
+      try {
+        return `${path}:${stat(path).mtimeMs}`;
+      } catch {
+        return `${path}:-`;
+      }
+    })
+    .join('\n');
+}
+
 export function loadUserConfig(opts: LoadUserConfigOptions): LoadedUserConfig {
   const warnings: string[] = [];
   const layers = [readLayer('global', globalUserConfigPath(opts.agentDir), opts, warnings)];

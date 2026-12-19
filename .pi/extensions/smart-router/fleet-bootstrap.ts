@@ -149,13 +149,16 @@ export function computeFleetScopeFingerprint(
   patterns: readonly string[] | null | undefined,
   available: readonly Model<Api>[],
   catalogLastUpdated: string | null | undefined,
+  /** `path:mtime` of the user config files; omitted without routing features. */
+  userConfigPart?: string,
 ): string {
   const patternPart = patterns?.join('\n') ?? '';
   const modelPart = available
     .map((model) => `${model.provider}/${model.id}`)
     .sort()
     .join('\n');
-  return `${mode}\0${patternPart}\0${modelPart}\0${catalogLastUpdated ?? ''}`;
+  const configPart = userConfigPart !== undefined ? `\0cfg:${userConfigPart}` : '';
+  return `${mode}\0${patternPart}\0${modelPart}\0${catalogLastUpdated ?? ''}${configPart}`;
 }
 
 async function readScopeFingerprintInputs(
@@ -185,6 +188,7 @@ export async function computeCurrentFleetScopeFingerprint(
     patterns,
     available,
     catalogLastUpdated,
+    runtime.userConfigWatch?.current(),
   );
 }
 
@@ -326,7 +330,9 @@ export async function rebuildFleet(
 }
 
 /**
- * Rebuild fleet only when scope fingerprint changed (mode, enabledModels, registry, pricing).
+ * Rebuild fleet only when scope fingerprint changed (mode, enabledModels,
+ * registry, pricing, user config files). A config change first re-loads the
+ * config and re-composes the routing features, as `session_start` does.
  */
 export async function ensureFleetFresh(
   runtime: SmartRouterRuntime,
@@ -337,6 +343,12 @@ export async function ensureFleetFresh(
   const fingerprint = await computeCurrentFleetScopeFingerprint(runtime, cwd, deps);
   if (fingerprint === runtime.fleetScopeFingerprint) {
     return;
+  }
+  const watch = runtime.userConfigWatch;
+  if (watch !== undefined && watch.current() !== watch.loaded) {
+    for (const warning of watch.reload()) {
+      runtime.streamDeps.notify?.(`smart-router: ${warning}`, 'warning');
+    }
   }
   await rebuildFleet(runtime, pi, cwd, deps);
 }

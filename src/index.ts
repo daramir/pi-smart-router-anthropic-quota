@@ -377,6 +377,7 @@ export {
   globalUserConfigPath,
   loadUserConfig,
   projectUserConfigPath,
+  userConfigFingerprint,
   type LoadedUserConfig,
 } from './config/user-config-loader.js';
 export {

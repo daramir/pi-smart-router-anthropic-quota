@@ -133,6 +133,15 @@ export interface StreamDelegationDeps {
   onDelegationReasoning?: (requestId: string, fields: RoutingReasoningTelemetry) => void;
 }
 
+export interface UserConfigWatch {
+  /** `path:mtime` of the session's config files now. */
+  current(): string;
+  /** The value of `current()` when the config was last loaded. */
+  readonly loaded: string;
+  /** Load the config again and re-compose the features; returns their warnings. */
+  reload(): readonly string[];
+}
+
 export interface SmartRouterRuntime {
   fleetMode: FleetMode;
   lastDecision: RoutingDecision | undefined;
@@ -157,6 +166,12 @@ export interface SmartRouterRuntime {
   userConfigSources?: LoadedUserConfig['sources'];
   /** Opt-in routing features composed from `userConfig` at `session_start`. */
   routingFeatures?: RoutingFeatures;
+  /**
+   * Watches this session's config files. Set at `session_start`; absent when
+   * the extension runs without routing features (the fingerprint is then
+   * upstream's).
+   */
+  userConfigWatch?: UserConfigWatch;
   /** In-process quota lock hints, read by the quota pricing stage. */
   quotaHints?: InProcessQuotaHints;
   setLmuStatus?: (modelId: string) => void;

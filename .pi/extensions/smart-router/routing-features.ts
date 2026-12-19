@@ -22,6 +22,7 @@ import {
   bindQuotaReaderEvents,
   composeRoutingFeatures,
   loadUserConfig,
+  userConfigFingerprint,
   type QuotaEventBus,
   type QuotaFailurePolicy,
   type QuotaSnapshotPort,
@@ -51,6 +52,8 @@ export interface RoutingFeaturesBinding {
   /**
    * Load the user config for this session and compose the features onto
    * `runtime`. Returns the composition warnings to show the user. Never throws.
+   * Also sets `runtime.userConfigWatch`, so an edit to a config file is
+   * picked up before the next routed turn.
    */
   loadForSession(runtime: SmartRouterRuntime, ctx: SessionConfigContext): readonly string[];
 }
@@ -91,16 +94,19 @@ export function createRoutingFeaturesBinding(deps: RoutingFeaturesDeps): Routing
     });
   };
 
-  return {
+  const binding: RoutingFeaturesBinding = {
     quotaSnapshot,
     quotaHints,
     loadForSession(runtime, ctx) {
+      const files = { agentDir: deps.getAgentDir(), cwd: ctx.cwd, trusted: ctx.isProjectTrusted() };
+      // Taken before the read, so a write during the load is seen next turn.
+      runtime.userConfigWatch = {
+        current: () => userConfigFingerprint(files),
+        loaded: userConfigFingerprint(files),
+        reload: () => binding.loadForSession(runtime, ctx),
+      };
       try {
-        const loaded = loadUserConfig({
-          agentDir: deps.getAgentDir(),
-          cwd: ctx.cwd,
-          trusted: ctx.isProjectTrusted(),
-        });
+        const loaded = loadUserConfig(files);
         runtime.userConfig = loaded.config;
         runtime.userConfigSources = loaded.sources;
         runtime.routingFeatures = composeRoutingFeatures(loaded.config, {
@@ -123,6 +129,7 @@ export function createRoutingFeaturesBinding(deps: RoutingFeaturesDeps): Routing
       }
     },
   };
+  return binding;
 }
 
 export interface QuotaFailureHandlingDeps {

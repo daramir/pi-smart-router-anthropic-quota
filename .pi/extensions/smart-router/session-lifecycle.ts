@@ -217,6 +217,7 @@ export function setupSessionHooks(
     delete runtime.syncRegisteredLimits;
     delete runtime.notifyDatasetEnabled;
     delete runtime.sessionCwd;
+    delete runtime.userConfigWatch;
     delete runtime.streamDeps.ensureFleetFresh;
     delete runtime.streamDeps.notify;
     datasetNotify.fn = undefined;
